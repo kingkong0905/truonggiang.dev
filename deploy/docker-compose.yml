@@ -43,7 +43,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=truonggiang_default
-      - traefik.http.routers.truonggiang.rule=Host(`truonggiang.dev`) || Host(`www.truonggiang.dev`)
+      - traefik.http.routers.truonggiang.rule=Host(`truonggiang.dev`) || Host(`www.truonggiang.dev`) || Host(`truonggiang.tech`) || Host(`www.truonggiang.tech`)
       - traefik.http.routers.truonggiang.entrypoints=websecure
       - traefik.http.routers.truonggiang.tls=true
       - traefik.http.routers.truonggiang.tls.certresolver=letsencrypt
