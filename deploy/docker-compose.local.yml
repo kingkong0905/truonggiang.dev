@@ -1,0 +1,8 @@
+# Local testing only. Opens the site on a host port, so it works at http://localhost:8080.
+# Not used on the VPS: Hostinger runs docker-compose.yml alone, and Traefik routes the domain.
+#
+# Usage (from the repository root): see README.md.
+services:
+  wordpress:
+    ports:
+      - "${WP_HTTP_PORT:-8080}:80"
