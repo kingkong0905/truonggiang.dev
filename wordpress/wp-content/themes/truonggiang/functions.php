@@ -35,6 +35,43 @@ function truonggiang_setup() {
 add_action( 'after_setup_theme', 'truonggiang_setup' );
 
 /**
+ * Fallback menu, shown until a menu is assigned under Appearance > Menus.
+ *
+ * Prints the three links the README asks for (Projects, Blog, Contact) in the same list markup as a real menu,
+ * so the header looks right on a fresh install. It replaces wp_page_menu, which printed every page as an unstyled list.
+ */
+function truonggiang_fallback_menu() {
+	$items = array(
+		array(
+			'label'   => __( 'Projects', 'truonggiang' ),
+			'url'     => get_post_type_archive_link( 'project' ),
+			'current' => is_post_type_archive( 'project' ) || is_singular( 'project' ),
+		),
+		array(
+			'label'   => __( 'Blog', 'truonggiang' ),
+			'url'     => truonggiang_blog_url(),
+			'current' => is_home() || is_singular( 'post' ),
+		),
+		array(
+			'label'   => __( 'Contact', 'truonggiang' ),
+			'url'     => truonggiang_contact_url(),
+			'current' => is_page_template( 'page-contact.php' ),
+		),
+	);
+
+	echo '<ul class="primary-menu">';
+	foreach ( $items as $item ) {
+		printf(
+			'<li%s><a href="%s">%s</a></li>',
+			$item['current'] ? ' class="current-menu-item"' : '',
+			esc_url( (string) $item['url'] ),
+			esc_html( $item['label'] )
+		);
+	}
+	echo '</ul>';
+}
+
+/**
  * Load the stylesheet, the fonts and the small script.
  *
  * The versions are the files' modified times, not fixed numbers. The cache config keeps CSS and JavaScript in

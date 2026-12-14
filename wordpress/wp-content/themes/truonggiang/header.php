@@ -36,7 +36,7 @@
 				'theme_location' => 'primary',
 				'container'      => false,
 				'menu_class'     => 'primary-menu',
-				'fallback_cb'    => 'wp_page_menu',
+				'fallback_cb'    => 'truonggiang_fallback_menu',
 			)
 		);
 		?>
