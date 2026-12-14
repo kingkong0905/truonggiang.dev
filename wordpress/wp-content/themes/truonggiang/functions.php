@@ -73,10 +73,22 @@ function truonggiang_fallback_menu() {
 }
 
 /**
- * Load the stylesheet, the fonts and the small script.
+ * The theme's stylesheet with its header comment removed. WordPress reads the header from the file itself.
  *
- * The versions are the files' modified times, not fixed numbers. The cache config keeps CSS and JavaScript in
- * browsers for a year, so a fixed version would hide later edits from returning visitors.
+ * @return string
+ */
+function truonggiang_theme_css() {
+	$css = (string) file_get_contents( get_stylesheet_directory() . '/style.css' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local theme file.
+	return trim( (string) preg_replace( '#\A/\*.*?\*/#s', '', $css, 1 ) );
+}
+
+/**
+ * Load the fonts, the stylesheet and the small scripts.
+ *
+ * The stylesheet is printed inline in the page head. As a separate file it would be a second request on the
+ * critical path: the page cannot paint until it arrives. It is about 5 KB compressed, and it has no relative
+ * URLs that would break when inlined. The scripts keep their file versions: the modified time, so later edits
+ * reach returning visitors.
  */
 function truonggiang_enqueue_assets() {
 	wp_enqueue_style(
@@ -86,12 +98,10 @@ function truonggiang_enqueue_assets() {
 		null // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion -- Google Fonts URL is versioned by Google.
 	);
 
-	wp_enqueue_style(
-		'truonggiang-style',
-		get_stylesheet_uri(),
-		array( 'truonggiang-fonts' ),
-		(string) filemtime( get_stylesheet_directory() . '/style.css' )
-	);
+	// A handle with no file: WordPress prints only the inline CSS below.
+	wp_register_style( 'truonggiang-style', false, array(), null ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion -- Inline only, no file.
+	wp_enqueue_style( 'truonggiang-style' );
+	wp_add_inline_style( 'truonggiang-style', truonggiang_theme_css() );
 
 	// Deferred: the scripts run after the page is parsed, in footer order, and do not hold up the first paint.
 	wp_enqueue_script(
