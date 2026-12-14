@@ -915,6 +915,15 @@ button {
 	border-radius: var(--radius);
 }
 
+/* Figure captions sit under the image in a smaller, quieter size so they do not read as body text. */
+.entry-content figcaption {
+	margin-top: 0.75rem;
+	font-size: 0.875rem;
+	line-height: 1.5;
+	color: var(--muted-foreground);
+	text-wrap: pretty;
+}
+
 .entry-content ul,
 .entry-content ol {
 	padding-left: 1.5rem;
