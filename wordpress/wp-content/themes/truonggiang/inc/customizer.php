@@ -46,11 +46,17 @@ function truonggiang_get_skills() {
 }
 
 /**
- * Experience entries. Each line is "year | role | company | note".
+ * Experience entries for the home page. The roles in wp-admin under Experience win. Until there are any, the
+ * lines in Appearance > Customize are used, each "year | role | company | note".
  *
  * @return array<int, array{year: string, role: string, org: string, note: string}>
  */
 function truonggiang_get_experience() {
+	$posts = truonggiang_get_experience_posts();
+	if ( $posts ) {
+		return $posts;
+	}
+
 	$defaults = truonggiang_defaults();
 	$items    = array();
 
@@ -198,8 +204,8 @@ function truonggiang_customize_register( $wp_customize ) {
 		'truonggiang_experience',
 		array(
 			'section'     => 'truonggiang_profile',
-			'label'       => __( 'Experience', 'truonggiang' ),
-			'description' => __( 'One role per line: year | role | company | note', 'truonggiang' ),
+			'label'       => __( 'Experience (fallback)', 'truonggiang' ),
+			'description' => __( 'Shown only while there are no roles under Experience in wp-admin. One role per line: year | role | company | note', 'truonggiang' ),
 			'type'        => 'textarea',
 		)
 	);
