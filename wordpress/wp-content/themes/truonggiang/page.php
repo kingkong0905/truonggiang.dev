@@ -1,6 +1,6 @@
 <?php
 /**
- * Single page template. Also used for the static front page.
+ * Single page template.
  *
  * @package truonggiang
  */
@@ -10,9 +10,9 @@ get_header();
 while ( have_posts() ) :
 	the_post();
 	?>
-	<article id="post-<?php the_ID(); ?>" <?php post_class( 'page' ); ?>>
-		<h1 class="page__title"><?php the_title(); ?></h1>
-		<div class="page__content">
+	<article id="post-<?php the_ID(); ?>" <?php post_class( 'container container--sm article page-section' ); ?>>
+		<h1 class="article__title"><?php the_title(); ?></h1>
+		<div class="article__content entry-content">
 			<?php the_content(); ?>
 		</div>
 	</article>

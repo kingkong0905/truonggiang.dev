@@ -8,9 +8,8 @@
 </main>
 
 <footer class="site-footer">
-	<div class="container">
-		<p>&copy; <?php echo esc_html( wp_date( 'Y' ) ); ?> <?php bloginfo( 'name' ); ?></p>
-	</div>
+	<?php truonggiang_coffee_mark(); ?>
+	<span>&copy; <?php echo esc_html( wp_date( 'Y' ) ); ?> <?php bloginfo( 'name' ); ?> — <?php esc_html_e( 'built with curiosity & cà phê sữa đá', 'truonggiang' ); ?></span>
 </footer>
 
 <?php wp_footer(); ?>

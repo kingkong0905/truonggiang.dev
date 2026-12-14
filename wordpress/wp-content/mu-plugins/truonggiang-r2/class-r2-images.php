@@ -1,0 +1,656 @@
+<?php
+/**
+ * Cloudflare R2: stores the photos of projects and blog posts in an R2 bucket and serves them from the bucket's
+ * public domain.
+ *
+ * Each featured photo is uploaded once when its project or post is saved, with every size WordPress made of it. The
+ * attachment is then marked as uploaded and its URLs point to the public domain. The WordPress copy stays in the media
+ * library and is used when R2 is off or the upload failed. "Resync" uploads every such photo again, in background
+ * batches.
+ *
+ * Only the featured image of a project or a post is handled. Photos inside the post body are not uploaded.
+ *
+ * Adapted from the gocnhakim-instagram-sync plugin (products and WooCommerce galleries removed).
+ *
+ * @package truonggiang
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class TRUONGGIANG_R2 {
+
+	const UPLOADED_META     = '_r2_uploaded';
+	const FILES_META        = '_r2_files'; // Local file (relative to uploads) => object name in R2.
+	const SETTINGS_OPTION   = 'truonggiang_r2_settings';
+	const QUEUE_OPTION      = 'truonggiang_r2_resync_queue';
+	const RESULT_OPTION     = 'truonggiang_r2_resync_result';
+	const LAST_ERROR_OPTION = 'truonggiang_r2_last_error';
+	const BATCH_HOOK        = 'truonggiang_r2_resync_batch';
+	const BATCH_SIZE        = 10;
+
+	/**
+	 * The post types whose featured photo goes to R2.
+	 */
+	const POST_TYPES = array( 'project', 'post' );
+
+	/**
+	 * Hooks that serve the R2 URL when R2 is enabled, and the background resync.
+	 */
+	public static function init() {
+		add_filter( 'wp_get_attachment_url', array( __CLASS__, 'filter_url' ), 10, 2 );
+		add_filter( 'wp_get_attachment_image_src', array( __CLASS__, 'filter_image_src' ), 10, 2 );
+		add_filter( 'wp_calculate_image_srcset', array( __CLASS__, 'filter_srcset' ), 10, 5 );
+		add_action( self::BATCH_HOOK, array( __CLASS__, 'run_batch' ) );
+		// Saving a project or a blog post uploads its photo at the end of the request. The block editor sets the
+		// featured image after the post is saved, so the end of the request is the first point where it is known.
+		add_action( 'save_post_project', array( __CLASS__, 'queue_post_images' ) );
+		add_action( 'save_post_post', array( __CLASS__, 'queue_post_images' ) );
+		add_action( 'shutdown', array( __CLASS__, 'upload_queued_post_images' ) );
+	}
+
+	/**
+	 * Settings, with defaults for the keys that were never saved.
+	 *
+	 * @return array
+	 */
+	public static function settings() {
+		$saved = get_option( self::SETTINGS_OPTION, array() );
+		return array_merge(
+			array(
+				'r2_enabled'           => 0,
+				'r2_account_id'        => '',
+				'r2_bucket'            => '',
+				'r2_public_url'        => '',
+				'r2_access_key_id'     => '',
+				'r2_secret_access_key' => '',
+			),
+			is_array( $saved ) ? $saved : array()
+		);
+	}
+
+	/**
+	 * @param array $settings Settings to save.
+	 */
+	public static function update_settings( array $settings ) {
+		update_option( self::SETTINGS_OPTION, $settings, false );
+	}
+
+	/**
+	 * @param array $settings Plugin settings.
+	 * @return bool True when R2 is on and every connection setting is filled in.
+	 */
+	public static function enabled( array $settings ) {
+		foreach ( array( 'r2_account_id', 'r2_access_key_id', 'r2_secret_access_key', 'r2_bucket', 'r2_public_url' ) as $key ) {
+			if ( '' === trim( (string) ( isset( $settings[ $key ] ) ? $settings[ $key ] : '' ) ) ) {
+				return false;
+			}
+		}
+		return ! empty( $settings['r2_enabled'] );
+	}
+
+	/**
+	 * Uploads the attachment's files once. Photos already uploaded are skipped.
+	 *
+	 * @param int   $attachment_id Attachment ID.
+	 * @param array $settings      Plugin settings.
+	 * @return string|WP_Error|null '' when uploaded now or before, WP_Error on failure, null when R2 is off.
+	 */
+	public static function ensure_uploaded( $attachment_id, array $settings ) {
+		if ( ! self::enabled( $settings ) ) {
+			return null;
+		}
+		if ( self::is_uploaded( $attachment_id ) ) {
+			return '';
+		}
+
+		$result = self::upload_attachment( (int) $attachment_id, $settings );
+		return is_wp_error( $result ) ? $result : '';
+	}
+
+	/**
+	 * Uploads every file of the attachment (the original and each size) and marks it as uploaded.
+	 *
+	 * @param int   $attachment_id Attachment ID.
+	 * @param array $settings      Plugin settings.
+	 * @return true|WP_Error
+	 */
+	public static function upload_attachment( $attachment_id, array $settings ) {
+		$files = self::files_of( $attachment_id );
+		if ( empty( $files ) ) {
+			return new WP_Error( 'truonggiang_r2_file', __( 'The image file is missing from the media library.', 'truonggiang' ) );
+		}
+
+		$upload  = wp_upload_dir();
+		$basedir = $upload['basedir'];
+		$main    = $files[0];
+		$stem    = pathinfo( $main, PATHINFO_FILENAME );
+		$base    = self::file_base( (int) $attachment_id );
+
+		$mapping = array();
+		foreach ( $files as $relative ) {
+			$path = $basedir . '/' . $relative;
+			if ( ! is_readable( $path ) ) {
+				/* translators: %s: file name inside the uploads folder */
+				return new WP_Error( 'truonggiang_r2_file', sprintf( __( 'The file %s is missing from the media library.', 'truonggiang' ), $relative ) );
+			}
+
+			$contents = file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local media file.
+			if ( false === $contents ) {
+				return new WP_Error( 'truonggiang_r2_file', __( 'Could not read the image file.', 'truonggiang' ) );
+			}
+
+			// The original and each size keep WordPress' naming, with the post name in place of the file name.
+			$suffix = $relative === $main ? '' : substr( pathinfo( $relative, PATHINFO_FILENAME ), strlen( $stem ) );
+			$dir    = dirname( $relative );
+			$dir    = '.' === $dir ? '' : $dir . '/';
+
+			// The original extension is kept (jpg stays jpg, png stays png).
+			$ext  = strtolower( pathinfo( $relative, PATHINFO_EXTENSION ) );
+			$type = wp_check_filetype( $relative );
+			$mime = $type['type'] ? $type['type'] : 'application/octet-stream';
+
+			$target = $dir . $base . $suffix . '.' . $ext;
+			$result = self::put_object( $settings, 'uploads/' . $target, $contents, $mime );
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+			$mapping[ $relative ] = $target;
+		}
+
+		update_post_meta( $attachment_id, self::FILES_META, $mapping );
+		update_post_meta( $attachment_id, self::UPLOADED_META, '1' );
+		return true;
+	}
+
+	/**
+	 * File name for the photo of an attachment: the project or post name, slugified, and the attachment ID so two
+	 * photos with the same name do not clash. Example: payflow-4321.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return string
+	 */
+	private static function file_base( $attachment_id ) {
+		$title  = '';
+		$owners = get_posts(
+			array(
+				'post_type'     => self::POST_TYPES,
+				'post_status'   => 'any',
+				'numberposts'   => 1,
+				'fields'        => 'ids',
+				'no_found_rows' => true,
+				'meta_key'      => '_thumbnail_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- one lookup per photo.
+				'meta_value'    => (string) $attachment_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- as above.
+			)
+		);
+		if ( $owners ) {
+			$title = get_the_title( $owners[0] );
+		}
+		if ( '' === $title ) {
+			$title = get_the_title( $attachment_id );
+		}
+
+		$slug = sanitize_title( $title );
+		return ( '' !== $slug ? $slug : 'image' ) . '-' . (int) $attachment_id;
+	}
+
+	/**
+	 * Checks the account, access key and bucket with a small list request. Returns true, or WP_Error.
+	 *
+	 * @param array $settings Plugin settings.
+	 * @return true|WP_Error
+	 */
+	public static function check( array $settings ) {
+		$request  = self::signed_request( $settings, 'GET', '', '', '', 'max-keys=1' );
+		$response = wp_remote_get(
+			$request['url'],
+			array(
+				'timeout' => 30,
+				'headers' => $request['headers'],
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return new WP_Error( 'truonggiang_r2_http', __( 'Could not reach Cloudflare R2.', 'truonggiang' ) );
+		}
+		if ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return new WP_Error( 'truonggiang_r2_access', self::error_message( wp_remote_retrieve_body( $response ), __( 'R2 rejected the account ID, access key or bucket.', 'truonggiang' ) ) );
+		}
+		return true;
+	}
+
+	/**
+	 * Starts the resync: every project and post photo is queued and uploaded again, in batches. Returns the number queued.
+	 *
+	 * @return int
+	 */
+	public static function start_resync() {
+		$ids = self::content_attachment_ids();
+		update_option( self::QUEUE_OPTION, $ids, false );
+		update_option(
+			self::RESULT_OPTION,
+			array(
+				'total'  => count( $ids ),
+				'done'   => 0,
+				'failed' => 0,
+				'errors' => array(),
+			),
+			false
+		);
+		if ( $ids ) {
+			self::schedule( 0 );
+		}
+		return count( $ids );
+	}
+
+	/**
+	 * Uploads the next batch of the queue, then schedules the next one.
+	 */
+	public static function run_batch() {
+		$queue    = (array) get_option( self::QUEUE_OPTION, array() );
+		$settings = self::settings();
+		if ( empty( $queue ) ) {
+			return;
+		}
+		if ( ! self::enabled( $settings ) ) {
+			// R2 was turned off: the queue is dropped, and the page says so.
+			delete_option( self::QUEUE_OPTION );
+			return;
+		}
+
+		$result = self::status_result();
+		$batch  = array_splice( $queue, 0, self::BATCH_SIZE );
+		foreach ( $batch as $attachment_id ) {
+			$outcome = self::upload_attachment( (int) $attachment_id, $settings );
+			if ( is_wp_error( $outcome ) ) {
+				++$result['failed'];
+				$result['errors'][] = get_the_title( (int) $attachment_id ) . ': ' . $outcome->get_error_message();
+				$result['errors']   = array_slice( $result['errors'], -10 );
+			} else {
+				++$result['done'];
+			}
+		}
+
+		update_option( self::QUEUE_OPTION, array_values( $queue ), false );
+		update_option( self::RESULT_OPTION, $result, false );
+		if ( ! empty( $queue ) ) {
+			self::schedule( 30 );
+		}
+	}
+
+	/**
+	 * Progress of the resync, for the settings page.
+	 *
+	 * @return array{waiting:int,total:int,done:int,failed:int,errors:string[]}
+	 */
+	public static function status() {
+		$result = self::status_result();
+		return array_merge(
+			$result,
+			array(
+				'waiting' => count( (array) get_option( self::QUEUE_OPTION, array() ) ),
+			)
+		);
+	}
+
+	/**
+	 * Signs a request with AWS Signature Version 4. Checked against the AWS example in its documentation.
+	 *
+	 * @param string $method       HTTP method.
+	 * @param string $path         Path, starting with "/".
+	 * @param string $query        Query string, sorted and encoded.
+	 * @param array  $headers      Headers to sign, lowercase names.
+	 * @param string $payload_hash Hex SHA-256 of the body.
+	 * @param string $access_key   Access key ID.
+	 * @param string $secret_key   Secret access key.
+	 * @param string $amz_date     Time as YYYYMMDDTHHMMSSZ.
+	 * @param string $region       Region ("auto" for R2).
+	 * @param string $service      Service ("s3" for R2).
+	 * @return string Authorization header value.
+	 */
+	public static function sign_v4( $method, $path, $query, array $headers, $payload_hash, $access_key, $secret_key, $amz_date, $region, $service ) {
+		$headers = array_change_key_case( $headers, CASE_LOWER );
+		ksort( $headers );
+
+		$canonical_headers = '';
+		foreach ( $headers as $name => $value ) {
+			$canonical_headers .= $name . ':' . trim( (string) $value ) . "\n";
+		}
+		$signed_headers    = implode( ';', array_keys( $headers ) );
+		$canonical_request = implode( "\n", array( $method, $path, $query, $canonical_headers, $signed_headers, $payload_hash ) );
+
+		$date           = substr( $amz_date, 0, 8 );
+		$scope          = $date . '/' . $region . '/' . $service . '/aws4_request';
+		$string_to_sign = "AWS4-HMAC-SHA256\n" . $amz_date . "\n" . $scope . "\n" . hash( 'sha256', $canonical_request );
+
+		$k_date    = hash_hmac( 'sha256', $date, 'AWS4' . $secret_key, true );
+		$k_region  = hash_hmac( 'sha256', $region, $k_date, true );
+		$k_service = hash_hmac( 'sha256', $service, $k_region, true );
+		$k_signing = hash_hmac( 'sha256', 'aws4_request', $k_service, true );
+		$signature = hash_hmac( 'sha256', $string_to_sign, $k_signing );
+
+		return 'AWS4-HMAC-SHA256 Credential=' . $access_key . '/' . $scope . ', SignedHeaders=' . $signed_headers . ', Signature=' . $signature;
+	}
+
+	/**
+	 * URL and headers for one request to the bucket.
+	 *
+	 * @param array  $settings     Plugin settings.
+	 * @param string $method       HTTP method.
+	 * @param string $key          Object key, may contain "/". Empty for the bucket itself.
+	 * @param string $body         Request body.
+	 * @param string $content_type Content type of the body, or empty.
+	 * @param string $query        Query string.
+	 * @return array{url:string,headers:array<string,string>}
+	 */
+	private static function signed_request( array $settings, $method, $key, $body, $content_type, $query = '' ) {
+		$host = $settings['r2_account_id'] . '.r2.cloudflarestorage.com';
+		$path = '/' . rawurlencode( $settings['r2_bucket'] );
+		if ( '' !== $key ) {
+			$path .= '/' . implode( '/', array_map( 'rawurlencode', explode( '/', $key ) ) );
+		}
+
+		$amz_date     = gmdate( 'Ymd\THis\Z' );
+		$payload_hash = hash( 'sha256', (string) $body );
+
+		$sign_headers = array(
+			'host'                 => $host,
+			'x-amz-content-sha256' => $payload_hash,
+			'x-amz-date'           => $amz_date,
+		);
+		if ( '' !== $content_type ) {
+			$sign_headers['content-type'] = $content_type;
+		}
+
+		$request_headers = array(
+			'Authorization'        => self::sign_v4( $method, $path, $query, $sign_headers, $payload_hash, $settings['r2_access_key_id'], $settings['r2_secret_access_key'], $amz_date, 'auto', 's3' ),
+			'x-amz-content-sha256' => $payload_hash,
+			'x-amz-date'           => $amz_date,
+		);
+		if ( '' !== $content_type ) {
+			$request_headers['Content-Type'] = $content_type;
+		}
+
+		return array(
+			'url'     => 'https://' . $host . $path . ( '' !== $query ? '?' . $query : '' ),
+			'headers' => $request_headers,
+		);
+	}
+
+	/**
+	 * @param array  $settings     Plugin settings.
+	 * @param string $key          Object key, for example uploads/2026/12/photo.jpg.
+	 * @param string $contents     File bytes.
+	 * @param string $content_type MIME type.
+	 * @return true|WP_Error
+	 */
+	private static function put_object( array $settings, $key, $contents, $content_type ) {
+		$request  = self::signed_request( $settings, 'PUT', $key, $contents, $content_type );
+		$response = wp_remote_request(
+			$request['url'],
+			array(
+				'method'  => 'PUT',
+				'timeout' => 60,
+				'headers' => $request['headers'],
+				'body'    => $contents,
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return new WP_Error( 'truonggiang_r2_http', __( 'Could not upload the image to Cloudflare R2.', 'truonggiang' ) );
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( $code < 200 || $code > 299 ) {
+			return new WP_Error( 'truonggiang_r2_upload', self::error_message( wp_remote_retrieve_body( $response ), __( 'R2 did not accept the image.', 'truonggiang' ) ) );
+		}
+		return true;
+	}
+
+	/**
+	 * Files of an attachment, relative to the uploads folder: the original and each size.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return string[]
+	 */
+	private static function files_of( $attachment_id ) {
+		$main = (string) get_post_meta( $attachment_id, '_wp_attached_file', true );
+		if ( '' === $main ) {
+			return array();
+		}
+
+		$dir   = dirname( $main );
+		$files = array( $main );
+		$meta  = wp_get_attachment_metadata( $attachment_id );
+		if ( ! empty( $meta['sizes'] ) && is_array( $meta['sizes'] ) ) {
+			foreach ( $meta['sizes'] as $size ) {
+				if ( ! empty( $size['file'] ) ) {
+					$files[] = ( '.' === $dir ? '' : $dir . '/' ) . $size['file'];
+				}
+			}
+		}
+		return array_values( array_unique( $files ) );
+	}
+
+	/**
+	 * The featured photo of every project and post.
+	 *
+	 * @return int[]
+	 */
+	private static function content_attachment_ids() {
+		$ids   = array();
+		$posts = get_posts(
+			array(
+				'post_type'     => self::POST_TYPES,
+				'post_status'   => array( 'publish', 'draft', 'pending', 'private', 'future' ),
+				'numberposts'   => -1,
+				'fields'        => 'ids',
+				'no_found_rows' => true,
+			)
+		);
+		foreach ( $posts as $post_id ) {
+			$ids[] = (int) get_post_thumbnail_id( $post_id );
+		}
+		return array_values( array_unique( array_filter( $ids ) ) );
+	}
+
+	/**
+	 * Projects and posts saved in this request. Their photos are uploaded by upload_queued_post_images().
+	 *
+	 * @var int[]
+	 */
+	private static $queued_posts = array();
+
+	/**
+	 * Remembers a saved project or post for the end of the request.
+	 *
+	 * @param int $post_id Project or post ID.
+	 */
+	public static function queue_post_images( $post_id ) {
+		$post_id = (int) $post_id;
+		if ( $post_id > 0 && ! in_array( $post_id, self::$queued_posts, true ) ) {
+			self::$queued_posts[] = $post_id;
+		}
+	}
+
+	/**
+	 * Uploads the photos of the projects and posts saved in this request. Runs on shutdown.
+	 */
+	public static function upload_queued_post_images() {
+		$ids                = self::$queued_posts;
+		self::$queued_posts = array();
+		foreach ( $ids as $post_id ) {
+			self::upload_post_images( $post_id );
+		}
+	}
+
+	/**
+	 * Uploads the featured photo of a project or blog post when it is saved, so it is on R2 straight away.
+	 *
+	 * @param int $post_id Project or post ID.
+	 */
+	public static function upload_post_images( $post_id ) {
+		$post_id = (int) $post_id;
+		if ( $post_id <= 0 || wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
+			return;
+		}
+		if ( ! in_array( get_post_type( $post_id ), self::POST_TYPES, true ) ) {
+			return;
+		}
+
+		$settings = self::settings();
+		if ( ! self::enabled( $settings ) ) {
+			return;
+		}
+
+		$failed = false;
+		foreach ( self::attachments_of( $post_id ) as $attachment_id ) {
+			$result = self::ensure_uploaded( $attachment_id, $settings );
+			if ( is_wp_error( $result ) ) {
+				$failed = true;
+				update_option(
+					self::LAST_ERROR_OPTION,
+					array(
+						'time'    => time(),
+						'message' => get_the_title( $post_id ) . ': ' . $result->get_error_message(),
+					),
+					false
+				);
+			}
+		}
+		if ( ! $failed ) {
+			delete_option( self::LAST_ERROR_OPTION );
+		}
+	}
+
+	/**
+	 * Last failed upload when a project or post was saved, or an empty array.
+	 *
+	 * @return array{time?:int,message?:string}
+	 */
+	public static function last_error() {
+		$error = get_option( self::LAST_ERROR_OPTION, array() );
+		return is_array( $error ) ? $error : array();
+	}
+
+	/**
+	 * The featured photo of a project or blog post.
+	 *
+	 * @param int $post_id Project or post ID.
+	 * @return int[]
+	 */
+	private static function attachments_of( $post_id ) {
+		$thumbnail = (int) get_post_thumbnail_id( $post_id );
+		return $thumbnail ? array( $thumbnail ) : array();
+	}
+
+	/**
+	 * @return array{total:int,done:int,failed:int,errors:string[]}
+	 */
+	private static function status_result() {
+		$result = get_option(
+			self::RESULT_OPTION,
+			array(
+				'total'  => 0,
+				'done'   => 0,
+				'failed' => 0,
+				'errors' => array(),
+			)
+		);
+		return is_array( $result ) ? array_merge( array( 'total' => 0, 'done' => 0, 'failed' => 0, 'errors' => array() ), $result ) : array( 'total' => 0, 'done' => 0, 'failed' => 0, 'errors' => array() );
+	}
+
+	/**
+	 * @param int $delay Seconds from now.
+	 */
+	private static function schedule( $delay ) {
+		if ( ! wp_next_scheduled( self::BATCH_HOOK ) ) {
+			wp_schedule_single_event( time() + (int) $delay, self::BATCH_HOOK );
+		}
+	}
+
+	/**
+	 * @param int $attachment_id Attachment ID.
+	 * @return bool
+	 */
+	private static function is_uploaded( $attachment_id ) {
+		return '1' === (string) get_post_meta( $attachment_id, self::UPLOADED_META, true );
+	}
+
+	/**
+	 * The R2 URL of a file in the uploads folder, when R2 is on and the photo was uploaded.
+	 *
+	 * @param string $url           Local URL.
+	 * @param int    $attachment_id Attachment ID.
+	 * @return string
+	 */
+	private static function public_url_for( $url, $attachment_id ) {
+		$settings = self::settings();
+		if ( '' === (string) $url || ! self::enabled( $settings ) || ! self::is_uploaded( (int) $attachment_id ) ) {
+			return (string) $url;
+		}
+
+		$upload = wp_upload_dir();
+		$base   = untrailingslashit( $upload['baseurl'] ) . '/';
+		if ( 0 !== strpos( $url, $base ) ) {
+			return (string) $url;
+		}
+		$relative = substr( $url, strlen( $base ) );
+		$mapping  = get_post_meta( (int) $attachment_id, self::FILES_META, true );
+		$target   = is_array( $mapping ) && isset( $mapping[ $relative ] ) ? $mapping[ $relative ] : $relative; // Photos uploaded before the names changed keep theirs.
+		return rtrim( (string) $settings['r2_public_url'], '/' ) . '/uploads/' . $target;
+	}
+
+	/**
+	 * @param string $url           URL.
+	 * @param int    $attachment_id Attachment ID.
+	 * @return string
+	 */
+	public static function filter_url( $url, $attachment_id ) {
+		return self::public_url_for( $url, (int) $attachment_id );
+	}
+
+	/**
+	 * @param array|false $image         Image data: URL, width, height, resized.
+	 * @param int         $attachment_id Attachment ID.
+	 * @return array|false
+	 */
+	public static function filter_image_src( $image, $attachment_id ) {
+		if ( ! is_array( $image ) || empty( $image ) ) {
+			return $image;
+		}
+		$image[0] = self::public_url_for( $image[0], (int) $attachment_id );
+		return $image;
+	}
+
+	/**
+	 * @param array|mixed $sources       Sources for the srcset.
+	 * @param array       $size_array    Requested width and height.
+	 * @param string      $image_src     Default source.
+	 * @param array       $image_meta    Attachment metadata.
+	 * @param int         $attachment_id Attachment ID.
+	 * @return array|mixed
+	 */
+	public static function filter_srcset( $sources, $size_array, $image_src, $image_meta, $attachment_id ) {
+		if ( ! is_array( $sources ) ) {
+			return $sources;
+		}
+		foreach ( $sources as $width => $source ) {
+			if ( isset( $source['url'] ) ) {
+				$sources[ $width ]['url'] = self::public_url_for( $source['url'], (int) $attachment_id );
+			}
+		}
+		return $sources;
+	}
+
+	/**
+	 * @param string $body     Response body from R2 (XML).
+	 * @param string $fallback Message when R2 gives no error code.
+	 * @return string
+	 */
+	private static function error_message( $body, $fallback ) {
+		if ( preg_match( '#<Code>([^<]+)</Code>#', (string) $body, $match ) ) {
+			return $fallback . ' (' . $match[1] . ')';
+		}
+		return $fallback;
+	}
+}

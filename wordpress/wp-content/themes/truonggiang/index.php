@@ -1,6 +1,6 @@
 <?php
 /**
- * Fallback template: lists the latest posts.
+ * Fallback template: search results, archives and any page without a more specific template.
  *
  * @package truonggiang
  */
@@ -8,23 +8,24 @@
 get_header();
 ?>
 
-<?php if ( have_posts() ) : ?>
-	<?php
-	while ( have_posts() ) :
-		the_post();
-		?>
-		<article id="post-<?php the_ID(); ?>" <?php post_class( 'entry' ); ?>>
-			<h2 class="entry__title"><a href="<?php the_permalink(); ?>"><?php the_title(); ?></a></h2>
-			<div class="entry__content"><?php the_excerpt(); ?></div>
-		</article>
+<section class="container container--md page-intro">
+	<h1 class="page-title">
 		<?php
-	endwhile;
+		if ( is_search() ) {
+			/* translators: %s: search query. */
+			printf( esc_html__( 'Results for “%s”', 'truonggiang' ), esc_html( get_search_query() ) );
+		} elseif ( is_archive() ) {
+			the_archive_title();
+		} else {
+			esc_html_e( 'Latest posts', 'truonggiang' );
+		}
+		?>
+	</h1>
+</section>
 
-	the_posts_pagination();
-	?>
-<?php else : ?>
-	<p><?php esc_html_e( 'Nothing here yet.', 'truonggiang' ); ?></p>
-<?php endif; ?>
+<section class="container container--md page-section">
+	<?php get_template_part( 'template-parts/post-list' ); ?>
+</section>
 
 <?php
 get_footer();

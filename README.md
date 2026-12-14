@@ -7,8 +7,8 @@ builds a Docker image and deploys it to a Hostinger VPS.
 
 ```
 wordpress/                          build context for the image
-  wp-content/themes/truonggiang     starter theme (classic PHP templates)
-  wp-content/mu-plugins/            must-use plugins, loaded on every request
+  wp-content/themes/truonggiang     the theme (classic PHP templates, no build step). The design follows the life-work-portrait site
+  wp-content/mu-plugins/            must-use plugins, loaded on every request: security rules and the Cloudflare R2 image uploads (truonggiang-r2/)
   wp-content/plugins/               add plugins here, not through wp-admin
   site/                             files for the site root, such as a search engine verification file
   truonggiang-entrypoint.sh         copies the code into place on each container start
@@ -34,9 +34,24 @@ DB_PASSWORD=wordpress DB_ROOT_PASSWORD=root WP_IMAGE_TAG=local WP_HTTP_PORT=8080
   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml -p truonggiang-local up -d
 ```
 
-Open http://localhost:8080 and finish the WordPress install. Then activate the **Truonggiang** theme,
-set a menu under **Appearance > Menus** and assign it to the Primary menu, and save **Settings >
-Permalinks**. Use another `WP_HTTP_PORT` if 8080 is taken.
+Open http://localhost:8080 and finish the WordPress install. Then:
+
+1. Activate the **Truonggiang** theme under **Appearance > Themes**.
+2. Create three pages: **Home**, **Blog** and **Contact**. On **Contact**, choose the **Contact** template under
+   Page Attributes.
+3. Under **Settings > Reading**, set the homepage to **A static page: Home** and the posts page to **Blog**.
+4. Under **Appearance > Menus**, add Projects (`/projects/`), Blog and Contact to the Primary menu.
+5. Under **Appearance > Customize**, fill in **Profile and contact** (skills, experience, email, LinkedIn,
+   GitHub). Projects are added under **Projects** in the admin; posts under **Posts**.
+6. Save **Settings > Permalinks**.
+
+Use another `WP_HTTP_PORT` if 8080 is taken.
+
+Analytics (GA4, Google Ads, Tag Manager) is set under **Appearance > Customize > Analytics**. Every field is
+empty by default, and nothing is loaded while they are.
+
+Cloudflare R2 (optional) is set under **Settings > Cloudflare R2**. When it is on, the featured photo of each
+project and post is uploaded to the bucket when it is saved. Photos inside the post body are not uploaded.
 
 - Theme or plugin change: rebuild the image (the `docker build` line above), then run the `up -d`
   command again. Compose recreates the container and keeps the database and uploads.
