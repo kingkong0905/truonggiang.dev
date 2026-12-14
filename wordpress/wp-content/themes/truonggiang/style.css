@@ -1186,7 +1186,7 @@ button {
 }
 
 /* ==========================================================================
-   Intro loader (shows once per visit)
+   Intro loader (shows on every page load)
    ========================================================================== */
 
 .dragon-loader {
@@ -1202,10 +1202,6 @@ button {
 
 .js .dragon-loader {
 	display: flex;
-}
-
-.intro-seen .dragon-loader {
-	display: none !important;
 }
 
 .dragon-loader.is-leaving {

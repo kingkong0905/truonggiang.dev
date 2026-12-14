@@ -21,19 +21,13 @@
 	}
 
 	/**
-	 * Play the intro once per visit: hold for a short time, let the fonts load (at most 3 seconds), then fade out.
+	 * Play the intro on every page load: hold for a short time, let the fonts load (at most 3 seconds), then fade out.
 	 */
 	function startIntro(loader) {
 		var previousOverflow = document.body.style.overflow;
 		var fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
 
 		document.body.style.overflow = 'hidden';
-
-		try {
-			sessionStorage.setItem('truonggiang-intro', '1');
-		} catch (e) {
-			// Storage can be blocked. The intro then shows on each page, which is acceptable.
-		}
 
 		Promise.all([
 			wait(reduceMotion ? 200 : 1400),
@@ -50,11 +44,7 @@
 
 	var loader = document.querySelector('.dragon-loader');
 	if (loader) {
-		if (document.documentElement.classList.contains('intro-seen')) {
-			removeElement(loader);
-		} else {
-			startIntro(loader);
-		}
+		startIntro(loader);
 	}
 
 	// The map: each trigger opens the <dialog> it names. Without <dialog> support the trigger is hidden.

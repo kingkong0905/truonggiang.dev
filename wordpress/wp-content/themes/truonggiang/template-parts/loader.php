@@ -1,7 +1,7 @@
 <?php
 /**
- * Full-screen intro with the dragon. It shows once per visit: the first page sets a session flag, and
- * header.php adds "intro-seen" to later pages. assets/js/theme.js removes the element when the intro ends.
+ * Full-screen intro with the dragon. It shows on every page load. assets/js/theme.js removes the element when
+ * the intro ends.
  *
  * @package truonggiang
  */

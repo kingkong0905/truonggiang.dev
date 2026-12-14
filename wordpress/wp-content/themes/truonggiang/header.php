@@ -9,8 +9,8 @@
 <head>
 	<meta charset="<?php bloginfo( 'charset' ); ?>">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<?php // Marks the page as scripted and skips the intro on later pages of the same visit. Runs before paint. ?>
-	<script>(function(d){d.classList.add('js');try{if(sessionStorage.getItem('truonggiang-intro')){d.classList.add('intro-seen');}}catch(e){}})(document.documentElement);</script>
+	<?php // Marks the page as scripted. The intro loader is hidden in CSS without this class. Runs before paint. ?>
+	<script>document.documentElement.classList.add('js');</script>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link rel="icon" href="<?php echo esc_url( get_theme_file_uri( 'assets/images/favicon.ico' ) ); ?>" sizes="any">
