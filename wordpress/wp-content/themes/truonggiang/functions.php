@@ -93,12 +93,13 @@ function truonggiang_enqueue_assets() {
 		(string) filemtime( get_stylesheet_directory() . '/style.css' )
 	);
 
+	// Deferred: the scripts run after the page is parsed, in footer order, and do not hold up the first paint.
 	wp_enqueue_script(
 		'truonggiang-theme',
 		get_theme_file_uri( 'assets/js/theme.js' ),
 		array(),
 		(string) filemtime( get_theme_file_path( 'assets/js/theme.js' ) ),
-		true
+		array( 'in_footer' => true, 'strategy' => 'defer' )
 	);
 
 	wp_enqueue_script(
@@ -106,10 +107,31 @@ function truonggiang_enqueue_assets() {
 		get_theme_file_uri( 'assets/js/load-more.js' ),
 		array(),
 		(string) filemtime( get_theme_file_path( 'assets/js/load-more.js' ) ),
-		true
+		array( 'in_footer' => true, 'strategy' => 'defer' )
 	);
 }
 add_action( 'wp_enqueue_scripts', 'truonggiang_enqueue_assets' );
+
+/**
+ * Load the Google Fonts stylesheet without blocking the first paint. The URL already uses display=swap, so text
+ * shows in a fallback font until the web fonts arrive. The <noscript> copy covers browsers without JavaScript.
+ *
+ * @param string $html   The link tag.
+ * @param string $handle Style handle.
+ * @param string $href   Stylesheet URL.
+ * @return string
+ */
+function truonggiang_nonblocking_fonts_tag( $html, $handle, $href ) {
+	if ( 'truonggiang-fonts' !== $handle ) {
+		return $html;
+	}
+
+	return sprintf(
+		'<link rel="preload" href="%s" as="style" onload="this.onload=null;this.rel=\'stylesheet\'">',
+		esc_url( $href )
+	) . '<noscript>' . $html . '</noscript>';
+}
+add_filter( 'style_loader_tag', 'truonggiang_nonblocking_fonts_tag', 10, 3 );
 
 /**
  * Flush the rewrite rules when the theme is activated, so /projects/ works straight away.

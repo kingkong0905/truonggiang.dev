@@ -118,7 +118,7 @@ function truonggiang_track_assets() {
 		get_theme_file_uri( 'assets/js/track.js' ),
 		array(),
 		(string) filemtime( get_theme_file_path( 'assets/js/track.js' ) ),
-		true
+		array( 'in_footer' => true, 'strategy' => 'defer' )
 	);
 
 	$ads   = truonggiang_ads_id();
