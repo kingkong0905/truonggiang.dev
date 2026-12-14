@@ -839,6 +839,17 @@ button {
 	margin-top: 1rem;
 }
 
+.load-more {
+	display: flex;
+	justify-content: center;
+	margin-top: 2.5rem;
+}
+
+.load-more__button[aria-busy='true'] {
+	opacity: 0.6;
+	pointer-events: none;
+}
+
 .article__date {
 	margin-top: 2rem;
 	font-size: 0.875rem;

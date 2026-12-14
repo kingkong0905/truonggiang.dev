@@ -100,6 +100,14 @@ function truonggiang_enqueue_assets() {
 		(string) filemtime( get_theme_file_path( 'assets/js/theme.js' ) ),
 		true
 	);
+
+	wp_enqueue_script(
+		'truonggiang-load-more',
+		get_theme_file_uri( 'assets/js/load-more.js' ),
+		array(),
+		(string) filemtime( get_theme_file_path( 'assets/js/load-more.js' ) ),
+		true
+	);
 }
 add_action( 'wp_enqueue_scripts', 'truonggiang_enqueue_assets' );
 
