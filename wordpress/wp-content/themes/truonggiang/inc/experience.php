@@ -94,8 +94,8 @@ function truonggiang_render_experience_meta_box( $post ) {
 	</p>
 	<p>
 		<label for="truonggiang_experience_note"><strong><?php esc_html_e( 'Summary', 'truonggiang' ); ?></strong></label><br>
-		<span class="description"><?php esc_html_e( 'One or two sentences shown under the role.', 'truonggiang' ); ?></span>
-		<textarea class="widefat" rows="3" id="truonggiang_experience_note" name="truonggiang_experience_note"><?php echo esc_textarea( $note ); ?></textarea>
+		<span class="description"><?php esc_html_e( 'Shown under the role as bullet points. Each line becomes one bullet, so write one achievement per line.', 'truonggiang' ); ?></span>
+		<textarea class="widefat" rows="6" id="truonggiang_experience_note" name="truonggiang_experience_note"><?php echo esc_textarea( $note ); ?></textarea>
 	</p>
 	<?php
 }
@@ -180,6 +180,25 @@ add_action( 'manage_experience_posts_custom_column', 'truonggiang_experience_col
  */
 function truonggiang_experience_start_year( $period ) {
 	return preg_match( '/\d{4}/', (string) $period, $match ) ? (int) $match[0] : 0;
+}
+
+/**
+ * The summary as bullet points: one per line. A bullet the author typed at the start of a line (•, ·, -, *) is
+ * dropped, because the list draws its own marker.
+ *
+ * @param string $note Summary text, one point per line.
+ * @return string[]
+ */
+function truonggiang_experience_points( $note ) {
+	$points = array();
+	foreach ( truonggiang_lines( $note ) as $line ) {
+		$cleaned = preg_replace( '/^(?:[•·●▪]\s*|[\-\*–]\s+)/u', '', $line );
+		$point   = trim( null === $cleaned ? $line : $cleaned );
+		if ( '' !== $point ) {
+			$points[] = $point;
+		}
+	}
+	return $points;
 }
 
 /**

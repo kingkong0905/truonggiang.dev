@@ -106,8 +106,13 @@ $coffee_webp  = get_theme_file_uri( 'assets/images/vietnamese-coffee.webp' );
 								<span class="muted">@ <?php echo esc_html( $item['org'] ); ?></span>
 							<?php endif; ?>
 						</h3>
-						<?php if ( $item['note'] ) : ?>
-							<p class="experience__note"><?php echo esc_html( $item['note'] ); ?></p>
+						<?php $points = truonggiang_experience_points( $item['note'] ); ?>
+						<?php if ( $points ) : ?>
+							<ul class="experience__points">
+								<?php foreach ( $points as $point ) : ?>
+									<li><?php echo esc_html( $point ); ?></li>
+								<?php endforeach; ?>
+							</ul>
 						<?php endif; ?>
 					</div>
 				</div>
