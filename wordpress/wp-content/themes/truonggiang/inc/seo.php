@@ -51,10 +51,6 @@ add_filter( 'wpseo_twitter_description', 'truonggiang_seo_home_description' );
 function truonggiang_seo_person_data( $data ) {
 	$data['name']     = 'Truong Giang Nguyen';
 	$data['jobTitle'] = TRUONGGIANG_SEO_JOB_TITLE;
-	$data['address']  = array(
-		'@type'          => 'PostalAddress',
-		'addressCountry' => 'VN',
-	);
 
 	$skills = truonggiang_get_skills();
 	if ( $skills ) {
