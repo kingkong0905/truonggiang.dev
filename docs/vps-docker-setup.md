@@ -66,6 +66,19 @@ and complete the install. Then activate the **Truonggiang** theme, assign a menu
 location, and save **Settings > Permalinks**. Without saving permalinks, pages other than the front page
 return Apache's 404.
 
+**9. Purge the Cloudflare cache on deploy (optional).** The site sits behind Cloudflare, which caches static
+files such as images for up to a year. Create an API token under **Cloudflare > My Profile > API Tokens** with
+the permission **Zone > Cache Purge > Purge**, limited to the `truonggiang.dev` zone. Get the zone ID from the
+zone's **Overview** page, in the right-hand panel.
+
+```sh
+gh secret set CLOUDFLARE_API_TOKEN       # reads the token from the prompt
+gh secret set CLOUDFLARE_ZONE_ID         # reads the zone ID from the prompt
+```
+
+The deploy job purges the whole zone after the site starts serving the new version (it checks the
+`X-Truonggiang-Version` header). Without these two settings the deploy still runs and logs a warning.
+
 ## Day-to-day
 
 - **Deploy:** merge to `main`. Every merge builds a new image and deploys it.

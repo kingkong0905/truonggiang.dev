@@ -10,11 +10,17 @@
 #
 # The action only confirms that Hostinger accepted the request. The containers start afterwards.
 #
+# 4. Purge the Cloudflare cache. The job waits until the live site answers with this commit's
+#    X-Truonggiang-Version header, so the purge cannot refill the cache from the old containers.
+#    If CLOUDFLARE_API_TOKEN or CLOUDFLARE_ZONE_ID is not set, the purge is skipped with a warning.
+#
 # One-time setup (see docs/vps-docker-setup.md for the full guide):
 #   Secrets (Settings > Secrets and variables > Actions > Secrets):
 #     HOSTINGER_API_KEY     API key from hPanel, under API
 #     DB_PASSWORD           database password for WordPress (openssl rand -hex 16)
 #     DB_ROOT_PASSWORD      MariaDB root password (openssl rand -hex 16)
+#     CLOUDFLARE_API_TOKEN  API token with Zone > Cache Purge > Purge for the site's zone
+#     CLOUDFLARE_ZONE_ID    Zone ID of truonggiang.dev, from the zone's Overview page
 #   Variables (same page, Variables tab):
 #     HOSTINGER_VM_ID       VPS ID, for example 123456 for srv123456.hstgr.cloud
 #
@@ -92,6 +98,9 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}-wordpress:${{ github.sha }}
             ghcr.io/${{ github.repository }}-wordpress:latest
+          # The commit, shown to visitors in the X-Truonggiang-Version header (see deploy/Dockerfile).
+          build-args: |
+            GIT_SHA=${{ github.sha }}
 
   deploy:
     name: Deploy to Hostinger
@@ -129,3 +138,47 @@ jobs:
             DB_PASSWORD=${{ secrets.DB_PASSWORD }}
             DB_ROOT_PASSWORD=${{ secrets.DB_ROOT_PASSWORD }}
             WP_IMAGE_TAG=${{ github.sha }}
+
+      - name: Purge the Cloudflare cache once the new version is live
+        # Runs only if the Hostinger deploy step above succeeded. Written out so the order is not lost.
+        if: success()
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          SITE_URL: https://truonggiang.dev
+          EXPECTED_VERSION: ${{ github.sha }}
+        run: |
+          if [ -z "$CF_API_TOKEN" ] || [ -z "$CF_ZONE_ID" ]; then
+            echo "::warning::Cloudflare cache not purged. Set the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ZONE_ID secrets."
+            exit 0
+          fi
+
+          # The containers start after Hostinger accepts the deploy, so wait until the site sends this commit's
+          # version. Each request gets a new query string, so a cached response cannot answer for the new version.
+          live=""
+          for _ in $(seq 1 40); do
+            live=$(curl -s -o /dev/null -D - --max-time 20 "$SITE_URL/?version-check=$(date +%s%N)" \
+              | tr -d '\r' | awk -F': ' 'tolower($1) == "x-truonggiang-version" { print $2 }') || true
+            if [ "$live" = "$EXPECTED_VERSION" ]; then
+              break
+            fi
+            sleep 15
+          done
+          if [ "$live" != "$EXPECTED_VERSION" ]; then
+            echo "::error::The site did not serve version $EXPECTED_VERSION within 10 minutes (last seen: '${live:-none}'). The Cloudflare cache was not purged."
+            exit 1
+          fi
+          echo "Version $EXPECTED_VERSION is live. Purging the Cloudflare cache."
+
+          if ! response=$(curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
+            -H "Authorization: Bearer $CF_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data '{"purge_everything":true}'); then
+            echo "::error::Could not reach the Cloudflare API."
+            exit 1
+          fi
+          if ! echo "$response" | jq -e '.success' > /dev/null; then
+            echo "::error::Cloudflare cache purge failed: $response"
+            exit 1
+          fi
+          echo "Cloudflare cache purged."

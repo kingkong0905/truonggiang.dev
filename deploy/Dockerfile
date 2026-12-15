@@ -21,6 +21,12 @@ RUN chmod +x /usr/local/bin/truonggiang-entrypoint.sh
 # Apache cache lifetimes and compression for the theme and the uploads (see truonggiang-cache.conf).
 COPY truonggiang-cache.conf /etc/apache2/conf-enabled/truonggiang-cache.conf
 
+# The commit this image was built from. The deploy workflow passes it as a build argument. The must-use plugin
+# truonggiang-version.php sends it in the X-Truonggiang-Version header, so the workflow can tell when the new
+# version is live. It is set last so that a new commit rebuilds only the final layers.
+ARG GIT_SHA=unknown
+ENV TRUONGGIANG_VERSION=${GIT_SHA}
+
 # Setting ENTRYPOINT clears the base image's CMD, so CMD is set again here.
 ENTRYPOINT ["truonggiang-entrypoint.sh"]
 CMD ["apache2-foreground"]
