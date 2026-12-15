@@ -8,6 +8,8 @@
  * library and is used when R2 is off or the upload failed. "Resync" uploads every such photo again, in background
  * batches.
  *
+ * Deleting an attachment from the media library deletes its objects from the bucket too.
+ *
  * Only the featured image of a project or a post, and the Site Icon, are handled. Photos inside the post body are not
  * uploaded.
  *
@@ -24,6 +26,7 @@ class TRUONGGIANG_R2 {
 
 	const UPLOADED_META     = '_r2_uploaded';
 	const FILES_META        = '_r2_files'; // Local file (relative to uploads) => object name in R2.
+	const PENDING_META      = '_r2_pending'; // Object names that may exist in R2 but are not in FILES_META (a failed upload, a replaced size). Deleted with the attachment.
 	const SETTINGS_OPTION   = 'truonggiang_r2_settings';
 	const QUEUE_OPTION      = 'truonggiang_r2_resync_queue';
 	const RESULT_OPTION     = 'truonggiang_r2_resync_result';
@@ -54,6 +57,8 @@ class TRUONGGIANG_R2 {
 		add_action( 'add_option_site_icon', array( __CLASS__, 'on_site_icon_saved' ), 10, 2 );
 		add_filter( 'wp_update_attachment_metadata', array( __CLASS__, 'on_site_icon_metadata' ), 10, 2 );
 		add_action( 'shutdown', array( __CLASS__, 'upload_queued_site_icon' ) );
+		// Deleting a file from the media library removes its objects from the bucket too.
+		add_action( 'delete_attachment', array( __CLASS__, 'on_attachment_deleted' ) );
 	}
 
 	/**
@@ -85,15 +90,23 @@ class TRUONGGIANG_R2 {
 
 	/**
 	 * @param array $settings Plugin settings.
-	 * @return bool True when R2 is on and every connection setting is filled in.
+	 * @return bool True when every connection setting is filled in, whether R2 is on or off.
 	 */
-	public static function enabled( array $settings ) {
+	public static function configured( array $settings ) {
 		foreach ( array( 'r2_account_id', 'r2_access_key_id', 'r2_secret_access_key', 'r2_bucket', 'r2_public_url' ) as $key ) {
 			if ( '' === trim( (string) ( isset( $settings[ $key ] ) ? $settings[ $key ] : '' ) ) ) {
 				return false;
 			}
 		}
-		return ! empty( $settings['r2_enabled'] );
+		return true;
+	}
+
+	/**
+	 * @param array $settings Plugin settings.
+	 * @return bool True when R2 is on and every connection setting is filled in.
+	 */
+	public static function enabled( array $settings ) {
+		return ! empty( $settings['r2_enabled'] ) && self::configured( $settings );
 	}
 
 	/**
@@ -134,17 +147,13 @@ class TRUONGGIANG_R2 {
 		$stem    = pathinfo( $main, PATHINFO_FILENAME );
 		$base    = self::file_base( (int) $attachment_id );
 
-		$mapping = array();
+		// Every object name is worked out and every file checked before anything is sent, so a missing file writes nothing.
+		$plan = array();
 		foreach ( $files as $relative ) {
 			$path = $basedir . '/' . $relative;
 			if ( ! is_readable( $path ) ) {
 				/* translators: %s: file name inside the uploads folder */
 				return new WP_Error( 'truonggiang_r2_file', sprintf( __( 'The file %s is missing from the media library.', 'truonggiang' ), $relative ) );
-			}
-
-			$contents = file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local media file.
-			if ( false === $contents ) {
-				return new WP_Error( 'truonggiang_r2_file', __( 'Could not read the image file.', 'truonggiang' ) );
 			}
 
 			// The original and each size keep WordPress' naming, with the post name in place of the file name.
@@ -155,18 +164,43 @@ class TRUONGGIANG_R2 {
 			// The original extension is kept (jpg stays jpg, png stays png).
 			$ext  = strtolower( pathinfo( $relative, PATHINFO_EXTENSION ) );
 			$type = wp_check_filetype( $relative );
-			$mime = $type['type'] ? $type['type'] : 'application/octet-stream';
 
-			$target = $dir . $base . $suffix . '.' . $ext;
-			$result = self::put_object( $settings, 'uploads/' . $target, $contents, $mime );
+			$plan[ $relative ] = array(
+				'path'   => $path,
+				'target' => $dir . $base . $suffix . '.' . $ext,
+				'mime'   => $type['type'] ? $type['type'] : 'application/octet-stream',
+			);
+		}
+
+		// The object names are saved before the first upload. If an upload fails part way, the objects already sent are
+		// still listed, so deleting the attachment removes them. Names from earlier uploads stay listed too.
+		$known = array_values( array_unique( array_merge( self::r2_keys_of( $attachment_id ), array_column( $plan, 'target' ) ) ) );
+		update_post_meta( $attachment_id, self::PENDING_META, $known );
+
+		$mapping = array();
+		foreach ( $plan as $relative => $file ) {
+			$contents = file_get_contents( $file['path'] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local media file.
+			if ( false === $contents ) {
+				return new WP_Error( 'truonggiang_r2_file', __( 'Could not read the image file.', 'truonggiang' ) );
+			}
+
+			$result = self::put_object( $settings, 'uploads/' . $file['target'], $contents, $file['mime'] );
 			if ( is_wp_error( $result ) ) {
 				return $result;
 			}
-			$mapping[ $relative ] = $target;
+			$mapping[ $relative ] = $file['target'];
 		}
 
 		update_post_meta( $attachment_id, self::FILES_META, $mapping );
 		update_post_meta( $attachment_id, self::UPLOADED_META, '1' );
+
+		// A name that is no longer in the mapping (a size that was removed) may still exist in R2, so it stays listed.
+		$stale = array_values( array_diff( $known, array_values( $mapping ) ) );
+		if ( $stale ) {
+			update_post_meta( $attachment_id, self::PENDING_META, $stale );
+		} else {
+			delete_post_meta( $attachment_id, self::PENDING_META );
+		}
 		return true;
 	}
 
@@ -597,6 +631,120 @@ class TRUONGGIANG_R2 {
 			return;
 		}
 		delete_option( self::LAST_ERROR_OPTION );
+	}
+
+	/**
+	 * Removes the objects of a deleted attachment from the bucket. WordPress calls this before it deletes the
+	 * attachment, so its metadata is still there and the object names can be read. R2 is cleaned up even when it is
+	 * switched off, as long as the connection settings are filled in, so no objects are left behind.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 */
+	public static function on_attachment_deleted( $attachment_id ) {
+		$attachment_id = (int) $attachment_id;
+		self::remove_from_resync_queue( $attachment_id );
+
+		$settings = self::settings();
+		if ( ! self::configured( $settings ) ) {
+			return;
+		}
+
+		$keys = self::r2_keys_of( $attachment_id );
+		if ( empty( $keys ) ) {
+			return;
+		}
+
+		$result = self::delete_attachment_objects( $keys, $settings );
+		if ( is_wp_error( $result ) ) {
+			update_option(
+				self::LAST_ERROR_OPTION,
+				array(
+					'time'    => time(),
+					'message' => get_the_title( $attachment_id ) . ': ' . $result->get_error_message(),
+				),
+				false
+			);
+		}
+	}
+
+	/**
+	 * Object keys, relative to uploads/, that may exist in R2 for an attachment: the objects of its last upload, the
+	 * names of an upload that failed part way, and the names that were replaced. A photo uploaded before the names
+	 * changed has no mapping: its keys are its file names, and they only exist when it was uploaded.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return string[]
+	 */
+	private static function r2_keys_of( $attachment_id ) {
+		$mapping = get_post_meta( $attachment_id, self::FILES_META, true );
+		if ( is_array( $mapping ) ) {
+			$keys = array_values( $mapping );
+		} else {
+			$keys = self::is_uploaded( $attachment_id ) ? self::files_of( $attachment_id ) : array();
+		}
+		$pending = get_post_meta( $attachment_id, self::PENDING_META, true );
+		if ( is_array( $pending ) ) {
+			$keys = array_merge( $keys, $pending );
+		}
+		return array_values( array_unique( $keys ) );
+	}
+
+	/**
+	 * Deletes every key. A key that is already gone counts as deleted. All keys are tried, even after a failure, so
+	 * one failure does not leave the rest behind. The first error is returned.
+	 *
+	 * @param string[] $keys     Keys relative to uploads/.
+	 * @param array    $settings Plugin settings.
+	 * @return true|WP_Error
+	 */
+	private static function delete_attachment_objects( array $keys, array $settings ) {
+		$first_error = true;
+		foreach ( $keys as $key ) {
+			$result = self::delete_object( $settings, 'uploads/' . $key );
+			if ( is_wp_error( $result ) && true === $first_error ) {
+				$first_error = $result;
+			}
+		}
+		return $first_error;
+	}
+
+	/**
+	 * @param array  $settings Plugin settings.
+	 * @param string $key      Object key, for example uploads/2026/12/photo.jpg.
+	 * @return true|WP_Error
+	 */
+	private static function delete_object( array $settings, $key ) {
+		$request  = self::signed_request( $settings, 'DELETE', $key, '', '' );
+		$response = wp_remote_request(
+			$request['url'],
+			array(
+				'method'  => 'DELETE',
+				'timeout' => 30,
+				'headers' => $request['headers'],
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return new WP_Error( 'truonggiang_r2_http', __( 'Could not reach Cloudflare R2.', 'truonggiang' ) );
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( ( $code >= 200 && $code <= 299 ) || 404 === $code ) {
+			return true;
+		}
+		return new WP_Error( 'truonggiang_r2_delete', self::error_message( wp_remote_retrieve_body( $response ), __( 'R2 did not delete the image.', 'truonggiang' ) ) );
+	}
+
+	/**
+	 * A deleted attachment must not stay in the resync queue, where it would be reported as a failed upload.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 */
+	private static function remove_from_resync_queue( $attachment_id ) {
+		$queue = (array) get_option( self::QUEUE_OPTION, array() );
+		$rest  = array_values( array_diff( $queue, array( $attachment_id ) ) );
+		if ( count( $rest ) !== count( $queue ) ) {
+			update_option( self::QUEUE_OPTION, $rest, false );
+		}
 	}
 
 	/**
