@@ -38,6 +38,13 @@ class TRUONGGIANG_LinkedIn_Share {
 
 	const CTA = 'Read on my blog: ';
 
+	/**
+	 * Characters LinkedIn reads as markup in the commentary (its "little text" format). Each one, and the backslash
+	 * itself, needs a backslash in front. Titles and excerpts often contain parentheses, underscores or asterisks,
+	 * and LinkedIn rejects the post when they are not escaped.
+	 */
+	const COMMENTARY_RESERVED = '/[\\\\|{}@\[\]()<>#*_~]/';
+
 	/** @var int[] Post IDs waiting to be shared at shutdown. */
 	private static $queue = array();
 
@@ -163,20 +170,68 @@ class TRUONGGIANG_LinkedIn_Share {
 		$excerpt = self::excerpt( $post );
 
 		// The excerpt gives way first, so the link always fits. The four characters are the two line breaks
-		// between title, excerpt and link.
-		$room    = self::MAX_LENGTH - mb_strlen( $title ) - mb_strlen( self::CTA . $url ) - 4;
-		$excerpt = self::cut( $excerpt, $room );
+		// between title, excerpt and link. Lengths are counted after escaping, because LinkedIn counts what it receives.
+		$link    = self::escape_commentary( self::CTA . $url );
+		$head    = self::escape_commentary( $title );
+		$room    = self::MAX_LENGTH - mb_strlen( $head ) - mb_strlen( $link ) - 4;
+		$excerpt = self::cut_commentary( $excerpt, $room );
 
 		$parts = array();
-		if ( '' !== $title ) {
-			$parts[] = $title;
+		if ( '' !== $head ) {
+			$parts[] = $head;
 		}
 		if ( '' !== $excerpt ) {
 			$parts[] = $excerpt;
 		}
-		$parts[] = self::CTA . $url;
+		$parts[] = $link;
 
 		return implode( "\n\n", $parts );
+	}
+
+	/**
+	 * Escapes text for the commentary field: a backslash goes in front of each reserved character.
+	 *
+	 * @param string $text Plain text.
+	 * @return string
+	 */
+	public static function escape_commentary( $text ) {
+		return (string) preg_replace_callback(
+			self::COMMENTARY_RESERVED,
+			static fn( $match ) => '\\' . $match[0],
+			(string) $text
+		);
+	}
+
+	/**
+	 * Escapes text for the commentary and shortens it so the escaped result is at most $max characters, ending in an
+	 * ellipsis when it is cut. The cut falls between characters, so an escape is never split.
+	 *
+	 * @param string $text Plain text.
+	 * @param int    $max  Maximum length of the escaped result.
+	 * @return string Escaped text.
+	 */
+	private static function cut_commentary( $text, $max ) {
+		$escaped = self::escape_commentary( $text );
+		if ( mb_strlen( $escaped ) <= $max ) {
+			return $escaped;
+		}
+		if ( $max <= 1 ) {
+			return '';
+		}
+
+		$out = '';
+		$len = 0;
+		foreach ( mb_str_split( $text ) as $char ) {
+			$piece = self::escape_commentary( $char );
+			$size  = mb_strlen( $piece );
+			if ( $len + $size > $max - 1 ) {
+				break;
+			}
+			$out .= $piece;
+			$len += $size;
+		}
+
+		return '' === $out ? '' : rtrim( $out ) . '…';
 	}
 
 	/**
