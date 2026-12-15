@@ -80,10 +80,13 @@ class TRUONGGIANG_LinkedIn_Settings {
 	/**
 	 * The callback URL. It must match the Redirect URL registered on the LinkedIn app exactly.
 	 *
+	 * LinkedIn ignores query parameters on registered redirect URLs, so this is the bare path with none.
+	 * The return is recognised by the state saved when the flow started.
+	 *
 	 * @return string
 	 */
 	public static function redirect_uri() {
-		return admin_url( 'options-general.php?page=' . self::PAGE . '&linkedin=callback' );
+		return admin_url( 'options-general.php' );
 	}
 
 	/**
@@ -165,18 +168,20 @@ class TRUONGGIANG_LinkedIn_Settings {
 	}
 
 	/**
-	 * LinkedIn sends the member back here after they approve the app.
+	 * LinkedIn sends the member back to the options page with code (or error) and state. The return only counts
+	 * when a sign-in is pending for this user, so ordinary admin visits are left alone.
 	 */
 	public static function maybe_handle_callback() {
-		if ( self::PAGE !== self::param( 'page' ) || 'callback' !== self::param( 'linkedin' ) ) {
+		$returned = '' !== self::param( 'state' ) && ( '' !== self::param( 'code' ) || '' !== self::param( 'error' ) );
+		if ( ! $returned || ! current_user_can( 'manage_options' ) ) {
 			return;
-		}
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to view this page.', 'truonggiang-linkedin' ) );
 		}
 
 		$user_id  = get_current_user_id();
 		$expected = (string) get_transient( self::STATE_PREFIX . $user_id );
+		if ( '' === $expected ) {
+			return;
+		}
 		delete_transient( self::STATE_PREFIX . $user_id );
 
 		if ( '' !== self::param( 'error' ) ) {
