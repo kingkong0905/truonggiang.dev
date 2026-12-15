@@ -62,6 +62,8 @@ class TRUONGGIANG_R2 {
 		// Every image is uploaded when WordPress saves its metadata, which is after its sizes exist and before the
 		// editor's response is built. So the editor gets the R2 URLs (see on_image_metadata()).
 		add_filter( 'wp_update_attachment_metadata', array( __CLASS__, 'on_image_metadata' ), 10, 2 );
+		// The REST response (POST, finalize, edit and the media list) gets the R2 URL in guid, like source_url.
+		add_filter( 'rest_prepare_attachment', array( __CLASS__, 'on_rest_attachment' ), 10, 2 );
 		// Deleting a file from the media library removes its objects from the bucket too.
 		add_action( 'delete_attachment', array( __CLASS__, 'on_attachment_deleted' ) );
 	}
@@ -941,6 +943,33 @@ class TRUONGGIANG_R2 {
 		}
 		$image[0] = self::public_url_for( $image[0], (int) $attachment_id );
 		return $image;
+	}
+
+	/**
+	 * WordPress builds the REST guid from the URL it stored, which its filters do not change. So guid stayed on the
+	 * local URL while source_url and the sizes were on R2. Once the photo is on R2, guid is the R2 URL of the full
+	 * image, the same as source_url.
+	 *
+	 * @param WP_REST_Response $response   Response for one attachment.
+	 * @param WP_Post          $attachment Attachment.
+	 * @return WP_REST_Response
+	 */
+	public static function on_rest_attachment( $response, $attachment ) {
+		if ( ! is_object( $response ) || ! isset( $response->data['guid'] ) || ! is_object( $attachment ) ) {
+			return $response;
+		}
+		$attachment_id = (int) $attachment->ID;
+		if ( ! self::enabled( self::settings() ) || ! self::is_uploaded( $attachment_id ) ) {
+			return $response;
+		}
+		$url = wp_get_attachment_url( $attachment_id );
+		if ( $url ) {
+			$response->data['guid']['rendered'] = $url;
+			if ( isset( $response->data['guid']['raw'] ) ) {
+				$response->data['guid']['raw'] = $url;
+			}
+		}
+		return $response;
 	}
 
 	/**
