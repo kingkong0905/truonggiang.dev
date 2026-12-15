@@ -23,6 +23,10 @@ class TRUONGGIANG_LinkedIn_Share {
 	const META_SHARED = '_linkedin_shared_at';
 	const OPTION_LAST = 'truonggiang_linkedin_last_share';
 
+	// One share at a time per post. See acquire_lock().
+	const LOCK_PREFIX = 'truonggiang_linkedin_lock_';
+	const LOCK_TTL    = 300;
+
 	/** LinkedIn's commentary limit is 3000 characters. Stay under it. */
 	const MAX_LENGTH = 2900;
 
@@ -117,10 +121,69 @@ class TRUONGGIANG_LinkedIn_Share {
 		if ( '' !== $post->post_password ) {
 			return new WP_Error( 'protected', __( 'Password-protected posts are not shared.', 'truonggiang-linkedin' ) );
 		}
-		if ( get_post_meta( $post->ID, self::META_URN, true ) ) {
-			return new WP_Error( 'already_shared', __( 'This post was already shared.', 'truonggiang-linkedin' ) );
+		if ( ! self::acquire_lock( $post->ID ) ) {
+			return new WP_Error( 'in_progress', __( 'This post is already being shared to LinkedIn.', 'truonggiang-linkedin' ) );
 		}
 
+		try {
+			// Checked again under the lock: another request may have shared the post while this one was waiting.
+			if ( get_post_meta( $post->ID, self::META_URN, true ) ) {
+				return new WP_Error( 'already_shared', __( 'This post was already shared.', 'truonggiang-linkedin' ) );
+			}
+			return self::send_post( $post );
+		} finally {
+			self::release_lock( $post->ID );
+		}
+	}
+
+	/**
+	 * Takes the share lock for a post. Two requests that publish the same post at the same time (a double submit) both
+	 * pass the URN check before either has saved it, so the lock is what stops the second post.
+	 *
+	 * The lock is a row in the options table, whose names are unique. INSERT IGNORE lets exactly one request insert it.
+	 * add_option() cannot do this: when the row exists it updates it instead of failing, so both requests would get the
+	 * lock. The table is used directly so that a cached option value cannot hide the lock.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return bool True when this request holds the lock.
+	 */
+	private static function acquire_lock( $post_id ) {
+		global $wpdb;
+		$key = self::LOCK_PREFIX . (int) $post_id;
+		$now = time();
+
+		$wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $key, (string) $now ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb.
+		if ( 1 === (int) $wpdb->rows_affected ) {
+			return true;
+		}
+
+		// A lock older than LOCK_TTL was left by a request that stopped part way (a fatal error or a timeout). Take it
+		// over only while it still holds that same stale value, so two requests cannot both take it.
+		$since = (int) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $key ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb.
+		if ( $since && $now - $since > self::LOCK_TTL ) {
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", (string) $now, $key, (string) $since ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb.
+			return 1 === (int) $wpdb->rows_affected;
+		}
+		return false;
+	}
+
+	/**
+	 * Releases the lock taken by acquire_lock().
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	private static function release_lock( $post_id ) {
+		global $wpdb;
+		$wpdb->delete( $wpdb->options, array( 'option_name' => self::LOCK_PREFIX . (int) $post_id ) );
+	}
+
+	/**
+	 * Sends a post that share_post() has checked and locked: connects, uploads the image, posts it, and records the result.
+	 *
+	 * @param WP_Post $post The post.
+	 * @return string|WP_Error The LinkedIn post URN on success.
+	 */
+	private static function send_post( $post ) {
 		$connection = TRUONGGIANG_LinkedIn_Settings::connection();
 		if ( is_wp_error( $connection ) ) {
 			self::record( $post, false, $connection->get_error_message() );
