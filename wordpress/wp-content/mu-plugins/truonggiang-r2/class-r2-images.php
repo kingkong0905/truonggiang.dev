@@ -8,7 +8,8 @@
  * library and is used when R2 is off or the upload failed. "Resync" uploads every such photo again, in background
  * batches.
  *
- * Only the featured image of a project or a post is handled. Photos inside the post body are not uploaded.
+ * Only the featured image of a project or a post, and the Site Icon, are handled. Photos inside the post body are not
+ * uploaded.
  *
  * Adapted from the gocnhakim-instagram-sync plugin (products and WooCommerce galleries removed).
  *
@@ -48,6 +49,9 @@ class TRUONGGIANG_R2 {
 		add_action( 'save_post_project', array( __CLASS__, 'queue_post_images' ) );
 		add_action( 'save_post_post', array( __CLASS__, 'queue_post_images' ) );
 		add_action( 'shutdown', array( __CLASS__, 'upload_queued_post_images' ) );
+		// The Site Icon (Site Identity in the Customizer, or Settings > General): uploaded when it is chosen.
+		add_action( 'update_option_site_icon', array( __CLASS__, 'on_site_icon_saved' ), 10, 2 );
+		add_action( 'add_option_site_icon', array( __CLASS__, 'on_site_icon_saved' ), 10, 2 );
 	}
 
 	/**
@@ -432,7 +436,7 @@ class TRUONGGIANG_R2 {
 	}
 
 	/**
-	 * The featured photo of every project and post.
+	 * The featured photo of every project and post, and the Site Icon.
 	 *
 	 * @return int[]
 	 */
@@ -450,6 +454,7 @@ class TRUONGGIANG_R2 {
 		foreach ( $posts as $post_id ) {
 			$ids[] = (int) get_post_thumbnail_id( $post_id );
 		}
+		$ids[] = (int) get_option( 'site_icon', 0 );
 		return array_values( array_unique( array_filter( $ids ) ) );
 	}
 
@@ -520,6 +525,39 @@ class TRUONGGIANG_R2 {
 		if ( ! $failed ) {
 			delete_option( self::LAST_ERROR_OPTION );
 		}
+	}
+
+	/**
+	 * Uploads the Site Icon when it is chosen, so WordPress prints the R2 URLs in the page head. Unlike the post photos,
+	 * the icon already exists when it is set, so it is uploaded straight away, not at shutdown.
+	 *
+	 * @param mixed $unused Previous value (update) or option name (add). Not used.
+	 * @param mixed $value  The Site Icon attachment ID.
+	 */
+	public static function on_site_icon_saved( $unused, $value ) {
+		$attachment_id = (int) $value;
+		if ( $attachment_id <= 0 || 'attachment' !== get_post_type( $attachment_id ) ) {
+			return;
+		}
+
+		$settings = self::settings();
+		if ( ! self::enabled( $settings ) ) {
+			return;
+		}
+
+		$result = self::ensure_uploaded( $attachment_id, $settings );
+		if ( is_wp_error( $result ) ) {
+			update_option(
+				self::LAST_ERROR_OPTION,
+				array(
+					'time'    => time(),
+					'message' => __( 'Site icon', 'truonggiang' ) . ': ' . $result->get_error_message(),
+				),
+				false
+			);
+			return;
+		}
+		delete_option( self::LAST_ERROR_OPTION );
 	}
 
 	/**

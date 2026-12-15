@@ -52,7 +52,8 @@ Analytics (GA4, Google Ads, Tag Manager) is set under **Appearance > Customize >
 empty by default, and nothing is loaded while they are.
 
 Cloudflare R2 (optional) is set under **Settings > Cloudflare R2**. When it is on, the featured photo of each
-project and post is uploaded to the bucket when it is saved. Photos inside the post body are not uploaded.
+project and post, and the Site Icon, is uploaded to the bucket when it is saved. Photos inside the post body are not
+uploaded.
 
 - Theme or plugin change: rebuild the image (the `docker build` line above), then run the `up -d`
   command again. Compose recreates the container and keeps the database and uploads.

@@ -58,7 +58,7 @@ class TRUONGGIANG_R2_Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Cloudflare R2', 'truonggiang' ); ?></h1>
-			<p><?php esc_html_e( 'When this is on, the featured photo of each project and blog post is uploaded to an R2 bucket when it is saved, and the site serves it from the bucket\'s public domain. Photos that are not uploaded yet keep showing from this site.', 'truonggiang' ); ?></p>
+			<p><?php esc_html_e( 'When this is on, the featured photo of each project and blog post, and the Site Icon, is uploaded to an R2 bucket when it is saved, and the site serves it from the bucket\'s public domain. Photos that are not uploaded yet keep showing from this site.', 'truonggiang' ); ?></p>
 			<p><?php esc_html_e( 'You need an R2 bucket with a public custom domain, and an R2 API token with Object Read & Write permission for that bucket.', 'truonggiang' ); ?></p>
 
 			<table class="widefat striped" style="max-width: 820px; margin-bottom: 24px;">
@@ -113,7 +113,7 @@ class TRUONGGIANG_R2_Admin {
 							<td>
 								<label>
 									<input type="checkbox" name="r2_enabled" value="1" <?php checked( (int) $settings['r2_enabled'], 1 ); ?>>
-									<?php esc_html_e( 'Upload project and post photos to R2 when they are saved, and serve them from there', 'truonggiang' ); ?>
+									<?php esc_html_e( 'Upload project and post photos and the Site Icon to R2 when they are saved, and serve them from there', 'truonggiang' ); ?>
 								</label>
 							</td>
 						</tr>
@@ -164,7 +164,7 @@ class TRUONGGIANG_R2_Admin {
 				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('<?php echo esc_js( __( 'Upload every project and post photo to R2 again? Photos are replaced in the bucket.', 'truonggiang' ) ); ?>');">
 					<input type="hidden" name="action" value="truonggiang_r2_resync">
 					<?php wp_nonce_field( 'truonggiang_r2_resync' ); ?>
-					<?php submit_button( __( 'Resync all project and post photos', 'truonggiang' ), 'secondary', 'submit', false ); ?>
+					<?php submit_button( __( 'Resync all project and post photos and the Site Icon', 'truonggiang' ), 'secondary', 'submit', false ); ?>
 				</form>
 			</div>
 		</div>
