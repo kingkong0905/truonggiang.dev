@@ -987,6 +987,48 @@ button {
 	overflow-wrap: normal;
 }
 
+/* Tables. Wide tables scroll sideways inside their own box on phones, and the first column stays put so every row keeps its label. */
+.entry-content table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 1rem;
+	line-height: 1.5;
+}
+
+.entry-content th,
+.entry-content td {
+	padding: 0.625rem 0.75rem;
+	border: 1px solid var(--border);
+	text-align: left;
+	vertical-align: top;
+}
+
+.entry-content th {
+	background: var(--muted);
+	color: var(--foreground);
+	font-weight: 600;
+}
+
+@media (max-width: 639px) {
+	.entry-content table {
+		display: block;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		font-size: 0.9375rem;
+	}
+
+	.entry-content th:first-child,
+	.entry-content td:first-child {
+		position: sticky;
+		left: 0;
+		background: var(--background);
+	}
+
+	.entry-content th:first-child {
+		background: var(--muted);
+	}
+}
+
 /* ==========================================================================
    Projects
    ========================================================================== */
