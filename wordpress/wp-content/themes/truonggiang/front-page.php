@@ -11,12 +11,15 @@ $skills       = truonggiang_get_skills();
 $experience   = truonggiang_get_experience();
 $projects_url = get_post_type_archive_link( 'project' );
 $coffee_image = get_theme_file_uri( 'assets/images/vietnamese-coffee.jpg' );
+$coffee_webp  = get_theme_file_uri( 'assets/images/vietnamese-coffee.webp' );
 ?>
 
 <section class="hero container">
 	<div class="hero__copy">
 		<span class="badge mono">🪷 <?php esc_html_e( 'Xin chào · Open to new opportunities', 'truonggiang' ); ?></span>
 		<h1 class="hero__title">
+			<?php // The name and role for search engines and screen readers. The visible tagline below stays as designed. ?>
+			<span class="screen-reader-text"><?php esc_html_e( 'Truong Giang Nguyen, Full-Stack Software Engineer from Việt Nam.', 'truonggiang' ); ?></span>
 			Hi, I'm Giang.<br>
 			I <span class="text-gradient">build</span> software that <span class="text-gradient">ships</span>.
 		</h1>
@@ -56,10 +59,25 @@ $coffee_image = get_theme_file_uri( 'assets/images/vietnamese-coffee.jpg' );
 	</div>
 <?php endif; ?>
 
+<section class="container about" aria-labelledby="about-title">
+	<h2 id="about-title" class="section-title"><?php esc_html_e( 'About & Tech Stack', 'truonggiang' ); ?></h2>
+	<p class="about__text"><?php esc_html_e( 'I\'m Truong Giang Nguyen, a full-stack software engineer from Việt Nam. I build fintech and e-commerce systems: payment platforms, checkout and search, and the web and API layers around them.', 'truonggiang' ); ?></p>
+	<?php if ( $skills ) : ?>
+		<ul class="chip-list about__stack" aria-label="<?php esc_attr_e( 'Tech stack', 'truonggiang' ); ?>">
+			<?php foreach ( $skills as $skill ) : ?>
+				<li class="chip chip--card"><?php echo esc_html( $skill ); ?></li>
+			<?php endforeach; ?>
+		</ul>
+	<?php endif; ?>
+</section>
+
 <section class="coffee-break">
 	<div class="container coffee-break__inner">
 		<figure class="coffee-break__figure">
-			<img class="coffee-break__image" src="<?php echo esc_url( $coffee_image ); ?>" alt="<?php esc_attr_e( 'Vietnamese iced coffee with condensed milk, a stainless steel phin filter and a red ceramic saucer', 'truonggiang' ); ?>" width="1536" height="1024" loading="lazy">
+			<picture>
+				<source type="image/webp" srcset="<?php echo esc_url( $coffee_webp ); ?>">
+				<img class="coffee-break__image" src="<?php echo esc_url( $coffee_image ); ?>" alt="<?php esc_attr_e( 'Vietnamese iced coffee with condensed milk, a stainless steel phin filter and a red ceramic saucer', 'truonggiang' ); ?>" width="1536" height="1024" loading="lazy">
+			</picture>
 			<figcaption class="coffee-break__caption mono"><?php esc_html_e( 'CÀ PHÊ SỮA ĐÁ · A little taste of Việt Nam', 'truonggiang' ); ?></figcaption>
 		</figure>
 		<div>

@@ -703,6 +703,23 @@ button {
 	white-space: nowrap;
 }
 
+/* About & tech stack */
+.about {
+	padding-top: 3rem;
+	padding-bottom: 3rem;
+}
+
+.about__text {
+	max-width: 42rem;
+	margin-top: 1.5rem;
+	font-size: 1.25rem;
+	color: var(--muted-foreground);
+}
+
+.about__stack {
+	margin-top: 1.5rem;
+}
+
 /* Coffee break */
 .coffee-break {
 	border-bottom: 1px solid var(--border);
@@ -723,6 +740,10 @@ button {
 	aspect-ratio: 3 / 2;
 	border-radius: 0.5rem;
 	object-fit: cover;
+}
+
+.coffee-break__figure picture {
+	display: block;
 }
 
 .coffee-break__caption {
