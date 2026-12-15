@@ -13,10 +13,13 @@
 	<script>document.documentElement.classList.add('js');</script>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-	<link rel="icon" type="image/x-icon" href="<?php echo esc_url( home_url( '/favicon.ico' ) ); ?>">
-	<link rel="icon" type="image/png" sizes="32x32" href="<?php echo esc_url( home_url( '/favicon-32x32.png' ) ); ?>">
-	<link rel="icon" type="image/png" sizes="16x16" href="<?php echo esc_url( home_url( '/favicon-16x16.png' ) ); ?>">
-	<link rel="apple-touch-icon" sizes="180x180" href="<?php echo esc_url( home_url( '/apple-touch-icon.png' ) ); ?>">
+	<?php // Without a Site Icon, the favicon files from the site root are the fallback. With one, wp_head() prints its icon tags instead. ?>
+	<?php if ( ! has_site_icon() ) : ?>
+		<link rel="icon" type="image/x-icon" href="<?php echo esc_url( home_url( '/favicon.ico' ) ); ?>">
+		<link rel="icon" type="image/png" sizes="32x32" href="<?php echo esc_url( home_url( '/favicon-32x32.png' ) ); ?>">
+		<link rel="icon" type="image/png" sizes="16x16" href="<?php echo esc_url( home_url( '/favicon-16x16.png' ) ); ?>">
+		<link rel="apple-touch-icon" sizes="180x180" href="<?php echo esc_url( home_url( '/apple-touch-icon.png' ) ); ?>">
+	<?php endif; ?>
 	<?php wp_head(); ?>
 </head>
 <body <?php body_class( 'ai-backdrop' ); ?>>

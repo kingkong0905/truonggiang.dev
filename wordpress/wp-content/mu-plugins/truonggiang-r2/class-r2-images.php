@@ -52,6 +52,8 @@ class TRUONGGIANG_R2 {
 		// The Site Icon (Site Identity in the Customizer, or Settings > General): uploaded when it is chosen.
 		add_action( 'update_option_site_icon', array( __CLASS__, 'on_site_icon_saved' ), 10, 2 );
 		add_action( 'add_option_site_icon', array( __CLASS__, 'on_site_icon_saved' ), 10, 2 );
+		add_filter( 'wp_update_attachment_metadata', array( __CLASS__, 'on_site_icon_metadata' ), 10, 2 );
+		add_action( 'shutdown', array( __CLASS__, 'upload_queued_site_icon' ) );
 	}
 
 	/**
@@ -528,15 +530,52 @@ class TRUONGGIANG_R2 {
 	}
 
 	/**
-	 * Uploads the Site Icon when it is chosen, so WordPress prints the R2 URLs in the page head. Unlike the post photos,
-	 * the icon already exists when it is set, so it is uploaded straight away, not at shutdown.
+	 * Queues the Site Icon when it is chosen. Its files are uploaded on shutdown (see upload_queued_site_icon()).
 	 *
 	 * @param mixed $unused Previous value (update) or option name (add). Not used.
 	 * @param mixed $value  The Site Icon attachment ID.
 	 */
 	public static function on_site_icon_saved( $unused, $value ) {
-		$attachment_id = (int) $value;
-		if ( $attachment_id <= 0 || 'attachment' !== get_post_type( $attachment_id ) ) {
+		self::queue_site_icon( (int) $value );
+	}
+
+	/**
+	 * Queues the Site Icon when WordPress saves its metadata. WordPress makes the sizes of the icon and writes their
+	 * metadata after the attachment exists, so the sizes can be missing when the icon is chosen.
+	 *
+	 * @param array $data          Attachment metadata.
+	 * @param int   $attachment_id Attachment ID.
+	 * @return array
+	 */
+	public static function on_site_icon_metadata( $data, $attachment_id ) {
+		self::queue_site_icon( (int) $attachment_id );
+		return $data;
+	}
+
+	/**
+	 * The Site Icon whose files are uploaded at the end of this request, or 0.
+	 *
+	 * @var int
+	 */
+	private static $queued_site_icon = 0;
+
+	/**
+	 * @param int $attachment_id Attachment ID.
+	 */
+	private static function queue_site_icon( $attachment_id ) {
+		if ( $attachment_id > 0 && (int) get_option( 'site_icon', 0 ) === $attachment_id ) {
+			self::$queued_site_icon = $attachment_id;
+		}
+	}
+
+	/**
+	 * Uploads every file of the Site Icon (the original and all sizes) on shutdown. By then WordPress has saved the
+	 * metadata of this request, so the sizes in it are the ones that get uploaded and mapped.
+	 */
+	public static function upload_queued_site_icon() {
+		$attachment_id          = self::$queued_site_icon;
+		self::$queued_site_icon = 0;
+		if ( $attachment_id <= 0 || (int) get_option( 'site_icon', 0 ) !== $attachment_id ) {
 			return;
 		}
 
@@ -545,7 +584,7 @@ class TRUONGGIANG_R2 {
 			return;
 		}
 
-		$result = self::ensure_uploaded( $attachment_id, $settings );
+		$result = self::upload_attachment( $attachment_id, $settings );
 		if ( is_wp_error( $result ) ) {
 			update_option(
 				self::LAST_ERROR_OPTION,
@@ -634,8 +673,16 @@ class TRUONGGIANG_R2 {
 		}
 		$relative = substr( $url, strlen( $base ) );
 		$mapping  = get_post_meta( (int) $attachment_id, self::FILES_META, true );
-		$target   = is_array( $mapping ) && isset( $mapping[ $relative ] ) ? $mapping[ $relative ] : $relative; // Photos uploaded before the names changed keep theirs.
-		return rtrim( (string) $settings['r2_public_url'], '/' ) . '/uploads/' . $target;
+		$public   = rtrim( (string) $settings['r2_public_url'], '/' ) . '/uploads/';
+		if ( ! is_array( $mapping ) ) {
+			// Photos uploaded before the names changed keep theirs.
+			return $public . $relative;
+		}
+		if ( ! isset( $mapping[ $relative ] ) ) {
+			// This file is not in R2 (for example a size made after the upload). Serve this site's copy instead of a broken link.
+			return (string) $url;
+		}
+		return $public . $mapping[ $relative ];
 	}
 
 	/**
