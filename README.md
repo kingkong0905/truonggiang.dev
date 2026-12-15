@@ -51,9 +51,10 @@ Use another `WP_HTTP_PORT` if 8080 is taken.
 Analytics (GA4, Google Ads, Tag Manager) is set under **Appearance > Customize > Analytics**. Every field is
 empty by default, and nothing is loaded while they are.
 
-Cloudflare R2 (optional) is set under **Settings > Cloudflare R2**. When it is on, the featured photo of each
-project and post, and the Site Icon, is uploaded to the bucket when it is saved. Photos inside the post body are not
-uploaded.
+Cloudflare R2 (optional) is set under **Settings > Cloudflare R2**. When it is on, every image added to the media library
+is uploaded to the bucket when it is added, including images added from the editor's toolbar or shortcut. The featured
+photo of each project and post, and the Site Icon, are uploaded when they are saved. Images added before it was turned
+on are not uploaded, except those featured photos and the Site Icon.
 
 - Theme or plugin change: rebuild the image (the `docker build` line above), then run the `up -d`
   command again. Compose recreates the container and keeps the database and uploads.

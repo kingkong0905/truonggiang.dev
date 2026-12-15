@@ -58,7 +58,7 @@ class TRUONGGIANG_R2_Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Cloudflare R2', 'truonggiang' ); ?></h1>
-			<p><?php esc_html_e( 'When this is on, the featured photo of each project and blog post, and the Site Icon, is uploaded to an R2 bucket when it is saved, and the site serves it from the bucket\'s public domain. Photos that are not uploaded yet keep showing from this site.', 'truonggiang' ); ?></p>
+			<p><?php esc_html_e( 'When this is on, every image added to the media library is uploaded to an R2 bucket when it is added, including images added in the editor. The featured photo of each project and blog post, and the Site Icon, are also uploaded when they are saved. The site serves uploaded photos from the bucket\'s public domain. Photos that are not uploaded yet keep showing from this site.', 'truonggiang' ); ?></p>
 			<p><?php esc_html_e( 'You need an R2 bucket with a public custom domain, and an R2 API token with Object Read & Write permission for that bucket.', 'truonggiang' ); ?></p>
 
 			<table class="widefat striped" style="max-width: 820px; margin-bottom: 24px;">

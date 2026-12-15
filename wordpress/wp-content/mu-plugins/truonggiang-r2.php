@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: truonggiang Cloudflare R2 images
- * Description: Uploads the featured photos of projects and blog posts, and the Site Icon, to a Cloudflare R2 bucket, and serves them from its public domain. Set it up under Settings > Cloudflare R2.
+ * Description: Uploads every image added to the media library (including from the editor), the featured photos of projects and blog posts, and the Site Icon, to a Cloudflare R2 bucket, and serves them from its public domain. Set it up under Settings > Cloudflare R2.
  *
  * WordPress loads only the PHP files in this folder, so this file loads the classes in truonggiang-r2/.
  *

@@ -3,15 +3,16 @@
  * Cloudflare R2: stores the photos of projects and blog posts in an R2 bucket and serves them from the bucket's
  * public domain.
  *
- * Each featured photo is uploaded once when its project or post is saved, with every size WordPress made of it. The
- * attachment is then marked as uploaded and its URLs point to the public domain. The WordPress copy stays in the media
- * library and is used when R2 is off or the upload failed. "Resync" uploads every such photo again, in background
- * batches.
+ * Each image is uploaded once, with every size WordPress made of it, as soon as WordPress has saved its sizes. That
+ * covers every way an image enters the media library: the block editor's toolbar and keyboard shortcut, the classic
+ * editor and the Media Library. The featured photo of a project or post is also uploaded when it is saved, if it is
+ * not on R2 yet, and the Site Icon is uploaded when it is chosen. The attachment is then marked as uploaded and its
+ * URLs point to the public domain. The WordPress copy stays in the media library and is used when R2 is off or the
+ * upload failed. "Resync" uploads every featured photo and the Site Icon again, in background batches.
  *
  * Deleting an attachment from the media library deletes its objects from the bucket too.
  *
- * Only the featured image of a project or a post, and the Site Icon, are handled. Photos inside the post body are not
- * uploaded.
+ * Images added before this was turned on are not uploaded, except a featured photo or the Site Icon (see Resync).
  *
  * Adapted from the gocnhakim-instagram-sync plugin (products and WooCommerce galleries removed).
  *
@@ -45,6 +46,7 @@ class TRUONGGIANG_R2 {
 	public static function init() {
 		add_filter( 'wp_get_attachment_url', array( __CLASS__, 'filter_url' ), 10, 2 );
 		add_filter( 'wp_get_attachment_image_src', array( __CLASS__, 'filter_image_src' ), 10, 2 );
+		add_filter( 'wp_calculate_image_srcset_meta', array( __CLASS__, 'on_srcset_meta' ), 10, 4 );
 		add_filter( 'wp_calculate_image_srcset', array( __CLASS__, 'filter_srcset' ), 10, 5 );
 		add_action( self::BATCH_HOOK, array( __CLASS__, 'run_batch' ) );
 		// Saving a project or a blog post uploads its photo at the end of the request. The block editor sets the
@@ -57,6 +59,9 @@ class TRUONGGIANG_R2 {
 		add_action( 'add_option_site_icon', array( __CLASS__, 'on_site_icon_saved' ), 10, 2 );
 		add_filter( 'wp_update_attachment_metadata', array( __CLASS__, 'on_site_icon_metadata' ), 10, 2 );
 		add_action( 'shutdown', array( __CLASS__, 'upload_queued_site_icon' ) );
+		// Every image is uploaded when WordPress saves its metadata, which is after its sizes exist and before the
+		// editor's response is built. So the editor gets the R2 URLs (see on_image_metadata()).
+		add_filter( 'wp_update_attachment_metadata', array( __CLASS__, 'on_image_metadata' ), 10, 2 );
 		// Deleting a file from the media library removes its objects from the bucket too.
 		add_action( 'delete_attachment', array( __CLASS__, 'on_attachment_deleted' ) );
 	}
@@ -131,12 +136,13 @@ class TRUONGGIANG_R2 {
 	/**
 	 * Uploads every file of the attachment (the original and each size) and marks it as uploaded.
 	 *
-	 * @param int   $attachment_id Attachment ID.
-	 * @param array $settings      Plugin settings.
+	 * @param int        $attachment_id Attachment ID.
+	 * @param array      $settings      Plugin settings.
+	 * @param array|null $metadata      Metadata to read the sizes from. Null reads the saved metadata.
 	 * @return true|WP_Error
 	 */
-	public static function upload_attachment( $attachment_id, array $settings ) {
-		$files = self::files_of( $attachment_id );
+	public static function upload_attachment( $attachment_id, array $settings, $metadata = null ) {
+		$files = self::files_of( $attachment_id, $metadata );
 		if ( empty( $files ) ) {
 			return new WP_Error( 'truonggiang_r2_file', __( 'The image file is missing from the media library.', 'truonggiang' ) );
 		}
@@ -449,10 +455,11 @@ class TRUONGGIANG_R2 {
 	/**
 	 * Files of an attachment, relative to the uploads folder: the original and each size.
 	 *
-	 * @param int $attachment_id Attachment ID.
+	 * @param int        $attachment_id Attachment ID.
+	 * @param array|null $metadata      Metadata to read the sizes from. Null reads the saved metadata.
 	 * @return string[]
 	 */
-	private static function files_of( $attachment_id ) {
+	private static function files_of( $attachment_id, $metadata = null ) {
 		$main = (string) get_post_meta( $attachment_id, '_wp_attached_file', true );
 		if ( '' === $main ) {
 			return array();
@@ -460,8 +467,8 @@ class TRUONGGIANG_R2 {
 
 		$dir   = dirname( $main );
 		$files = array( $main );
-		$meta  = wp_get_attachment_metadata( $attachment_id );
-		if ( ! empty( $meta['sizes'] ) && is_array( $meta['sizes'] ) ) {
+		$meta  = null === $metadata ? wp_get_attachment_metadata( $attachment_id ) : $metadata;
+		if ( is_array( $meta ) && ! empty( $meta['sizes'] ) && is_array( $meta['sizes'] ) ) {
 			foreach ( $meta['sizes'] as $size ) {
 				if ( ! empty( $size['file'] ) ) {
 					$files[] = ( '.' === $dir ? '' : $dir . '/' ) . $size['file'];
@@ -561,6 +568,69 @@ class TRUONGGIANG_R2 {
 		if ( ! $failed ) {
 			delete_option( self::LAST_ERROR_OPTION );
 		}
+	}
+
+	/**
+	 * Uploads an image as soon as WordPress has saved its metadata. Every way an image enters the media library comes
+	 * through here: the block editor's toolbar and keyboard shortcut, the classic editor and the Media Library. The
+	 * upload runs inside the request, so the response the editor gets back already holds the R2 URLs, and the editor
+	 * inserts those.
+	 *
+	 * An image that is already on R2 is uploaded again only when one of its files is not, such as a crop made in the
+	 * editor. A failed upload is recorded, and the image keeps its WordPress copy.
+	 *
+	 * @param array|mixed $data          Attachment metadata that is about to be saved.
+	 * @param int         $attachment_id Attachment ID.
+	 * @return array|mixed The metadata, unchanged.
+	 */
+	public static function on_image_metadata( $data, $attachment_id ) {
+		$attachment_id = (int) $attachment_id;
+		if ( ! is_array( $data ) || $attachment_id <= 0 || ! wp_attachment_is_image( $attachment_id ) ) {
+			return $data;
+		}
+
+		$settings = self::settings();
+		if ( ! self::enabled( $settings ) || self::has_files_on_r2( $attachment_id, $data ) ) {
+			return $data;
+		}
+
+		$result = self::upload_attachment( $attachment_id, $settings, $data );
+		if ( is_wp_error( $result ) ) {
+			update_option(
+				self::LAST_ERROR_OPTION,
+				array(
+					'time'    => time(),
+					'message' => get_the_title( $attachment_id ) . ': ' . $result->get_error_message(),
+				),
+				false
+			);
+		}
+		return $data;
+	}
+
+	/**
+	 * True when the attachment is uploaded and every file it has now (the original and each size) is on R2. A photo
+	 * uploaded before the names changed has no mapping. It counts as done, as it did before.
+	 *
+	 * @param int   $attachment_id Attachment ID.
+	 * @param array $metadata      Attachment metadata that is about to be saved.
+	 * @return bool
+	 */
+	private static function has_files_on_r2( $attachment_id, array $metadata ) {
+		if ( ! self::is_uploaded( $attachment_id ) ) {
+			return false;
+		}
+
+		$mapping = get_post_meta( $attachment_id, self::FILES_META, true );
+		if ( ! is_array( $mapping ) ) {
+			return true;
+		}
+		foreach ( self::files_of( $attachment_id, $metadata ) as $relative ) {
+			if ( ! isset( $mapping[ $relative ] ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -804,7 +874,11 @@ class TRUONGGIANG_R2 {
 	/**
 	 * The R2 URL of a file in the uploads folder, when R2 is on and the photo was uploaded.
 	 *
-	 * @param string $url           Local URL.
+	 * Takes the local URL, or a URL on R2 for the same folder. WordPress builds the URL of a size from the URL of the
+	 * full image by swapping in the local file name of the size. Once the full image is on R2, that gives a name R2
+	 * does not have, so the local name is mapped to its R2 object here.
+	 *
+	 * @param string $url           Local URL, or a URL on R2.
 	 * @param int    $attachment_id Attachment ID.
 	 * @return string
 	 */
@@ -814,19 +888,33 @@ class TRUONGGIANG_R2 {
 			return (string) $url;
 		}
 
+		$url     = (string) $url;
+		$mapping = get_post_meta( (int) $attachment_id, self::FILES_META, true );
+		$public  = rtrim( (string) $settings['r2_public_url'], '/' ) . '/uploads/';
+		if ( 0 === strpos( $url, $public ) ) {
+			$relative = substr( $url, strlen( $public ) );
+			if ( is_array( $mapping ) && isset( $mapping[ $relative ] ) ) {
+				return $public . $mapping[ $relative ];
+			}
+			// The R2 object already has this name, or the file is not in R2. Leave the URL as it is.
+			return $url;
+		}
+
 		$upload = wp_upload_dir();
 		$base   = untrailingslashit( $upload['baseurl'] ) . '/';
 		if ( 0 !== strpos( $url, $base ) ) {
-			return (string) $url;
+			return $url;
 		}
 		$relative = substr( $url, strlen( $base ) );
-		$mapping  = get_post_meta( (int) $attachment_id, self::FILES_META, true );
-		$public   = rtrim( (string) $settings['r2_public_url'], '/' ) . '/uploads/';
 		if ( ! is_array( $mapping ) ) {
 			// Photos uploaded before the names changed keep theirs.
 			return $public . $relative;
 		}
 		if ( ! isset( $mapping[ $relative ] ) ) {
+			if ( in_array( $relative, $mapping, true ) ) {
+				// Already the name of the R2 object, which is what the srcset uses (see on_srcset_meta()).
+				return $public . $relative;
+			}
 			// This file is not in R2 (for example a size made after the upload). Serve this site's copy instead of a broken link.
 			return (string) $url;
 		}
@@ -873,6 +961,71 @@ class TRUONGGIANG_R2 {
 			}
 		}
 		return $sources;
+	}
+
+	/**
+	 * Gives the srcset of an R2 image the names of its R2 objects. WordPress builds a srcset only when the image URL
+	 * contains one of the file names in the metadata. The URL on R2 has the R2 name, so the metadata gets the R2 names
+	 * too, and the srcset is built from them.
+	 *
+	 * When the image URL is still a local one (an older post), the local names stay, and the URLs are mapped to R2 by
+	 * public_url_for(). Sizes that are not on R2 are left out, so every candidate is an R2 object.
+	 *
+	 * @param array|mixed $image_meta    Attachment metadata.
+	 * @param array       $size_array    Requested width and height.
+	 * @param string      $image_src     Default source.
+	 * @param int         $attachment_id Attachment ID.
+	 * @return array|mixed
+	 */
+	public static function on_srcset_meta( $image_meta, $size_array, $image_src, $attachment_id ) {
+		$attachment_id = (int) $attachment_id;
+		if ( ! is_array( $image_meta ) || empty( $image_meta['file'] ) || $attachment_id <= 0 ) {
+			return $image_meta;
+		}
+
+		$settings = self::settings();
+		if ( ! self::enabled( $settings ) || ! self::is_uploaded( $attachment_id ) ) {
+			return $image_meta;
+		}
+		$mapping = get_post_meta( $attachment_id, self::FILES_META, true );
+		$file    = (string) $image_meta['file'];
+		if ( ! is_array( $mapping ) || ! isset( $mapping[ $file ] ) ) {
+			// Uploaded before the names changed, or the full image is not on R2: nothing to change.
+			return $image_meta;
+		}
+
+		$dir         = dirname( $file );
+		$dir         = '.' === $dir ? '' : $dir . '/';
+		$local_names = array( $file );
+		$kept        = array();
+		if ( ! empty( $image_meta['sizes'] ) && is_array( $image_meta['sizes'] ) ) {
+			foreach ( $image_meta['sizes'] as $name => $size ) {
+				if ( ! is_array( $size ) || empty( $size['file'] ) || ! isset( $mapping[ $dir . $size['file'] ] ) ) {
+					continue;
+				}
+				$local_names[] = $dir . $size['file'];
+				$kept[ $name ] = $size;
+			}
+		}
+
+		$local_src = false;
+		foreach ( $local_names as $name ) {
+			if ( str_contains( (string) $image_src, $name ) ) {
+				$local_src = true;
+				break;
+			}
+		}
+		if ( $local_src ) {
+			$image_meta['sizes'] = $kept;
+			return $image_meta;
+		}
+
+		$image_meta['file'] = $mapping[ $file ];
+		foreach ( $kept as $name => $size ) {
+			$kept[ $name ]['file'] = wp_basename( $mapping[ $dir . $size['file'] ] );
+		}
+		$image_meta['sizes'] = $kept;
+		return $image_meta;
 	}
 
 	/**
