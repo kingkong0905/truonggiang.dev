@@ -399,6 +399,9 @@ class TRUONGGIANG_LinkedIn_Settings {
 					);
 					?>
 				</p>
+				<?php if ( ! empty( $last['note'] ) ) : ?>
+					<p class="description"><?php echo esc_html( (string) $last['note'] ); ?></p>
+				<?php endif; ?>
 			<?php else : ?>
 				<p>
 					<?php

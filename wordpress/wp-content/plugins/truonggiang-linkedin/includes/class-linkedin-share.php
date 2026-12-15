@@ -6,6 +6,9 @@
  * is the same approach the R2 uploader uses, and it does not depend on WP-Cron loopback requests. Each post is
  * shared once: the LinkedIn post URN is kept in post meta, so later edits never post again.
  *
+ * When the post has a featured image, it is uploaded to LinkedIn and attached as an article card. If the image
+ * cannot be used, the post goes out as text only and the reason is kept as a note.
+ *
  * @package truonggiang_linkedin
  */
 
@@ -22,6 +25,16 @@ class TRUONGGIANG_LinkedIn_Share {
 
 	/** LinkedIn's commentary limit is 3000 characters. Stay under it. */
 	const MAX_LENGTH = 2900;
+
+	/** Article card limits used here. LinkedIn allows up to 400 characters for the title and 4086 for the description. */
+	const TITLE_LENGTH       = 200;
+	const DESCRIPTION_LENGTH = 256;
+
+	/** Formats the Images API accepts. Anything else is converted to JPG first. */
+	const IMAGE_TYPES = array( 'image/jpeg', 'image/png', 'image/gif' );
+
+	/** Longest side, in pixels, of the image sent to LinkedIn. Larger featured images are scaled down to this. */
+	const MAX_SIDE = 1200;
 
 	const CTA = 'Read on my blog: ';
 
@@ -107,11 +120,25 @@ class TRUONGGIANG_LinkedIn_Share {
 			return $connection;
 		}
 
-		$urn = TRUONGGIANG_LinkedIn_Api::create_post(
-			$connection['access_token'],
-			$connection['person_urn'],
-			self::build_text( $post )
-		);
+		$token  = $connection['access_token'];
+		$author = $connection['person_urn'];
+		$text   = self::build_text( $post );
+		$note   = '';
+
+		$content = null;
+		$image   = self::upload_thumbnail( $post, $token, $author );
+		if ( is_wp_error( $image ) ) {
+			$note = self::no_image_note( $image );
+		} elseif ( '' !== $image ) {
+			$content = self::article_content( $post, $image );
+		}
+
+		$urn = TRUONGGIANG_LinkedIn_Api::create_post( $token, $author, $text, $content );
+		if ( is_wp_error( $urn ) && null !== $content && self::is_client_error( $urn ) ) {
+			// LinkedIn refused the post because of its content, so nothing was published. Send the text alone.
+			$note = self::no_image_note( $urn );
+			$urn  = TRUONGGIANG_LinkedIn_Api::create_post( $token, $author, $text );
+		}
 		if ( is_wp_error( $urn ) ) {
 			self::record( $post, false, $urn->get_error_message() );
 			return $urn;
@@ -119,7 +146,7 @@ class TRUONGGIANG_LinkedIn_Share {
 
 		update_post_meta( $post->ID, self::META_URN, $urn );
 		update_post_meta( $post->ID, self::META_SHARED, time() );
-		self::record( $post, true, $urn );
+		self::record( $post, true, $urn, $note );
 
 		return $urn;
 	}
@@ -131,22 +158,14 @@ class TRUONGGIANG_LinkedIn_Share {
 	 * @return string
 	 */
 	public static function build_text( $post ) {
-		$title = mb_substr( self::plain_text( $post->post_title ), 0, 200 );
-
-		if ( '' !== trim( (string) $post->post_excerpt ) ) {
-			$excerpt = self::plain_text( $post->post_excerpt );
-		} else {
-			$excerpt = wp_trim_words( self::plain_text( strip_shortcodes( $post->post_content ) ), 40, '…' );
-		}
-
-		$url = get_permalink( $post );
+		$title   = self::title( $post );
+		$url     = get_permalink( $post );
+		$excerpt = self::excerpt( $post );
 
 		// The excerpt gives way first, so the link always fits. The four characters are the two line breaks
 		// between title, excerpt and link.
-		$room = self::MAX_LENGTH - mb_strlen( $title ) - mb_strlen( self::CTA . $url ) - 4;
-		if ( mb_strlen( $excerpt ) > $room ) {
-			$excerpt = $room > 1 ? rtrim( mb_substr( $excerpt, 0, $room - 1 ) ) . '…' : '';
-		}
+		$room    = self::MAX_LENGTH - mb_strlen( $title ) - mb_strlen( self::CTA . $url ) - 4;
+		$excerpt = self::cut( $excerpt, $room );
 
 		$parts = array();
 		if ( '' !== $title ) {
@@ -182,8 +201,14 @@ class TRUONGGIANG_LinkedIn_Share {
 			return $actions;
 		}
 
-		if ( get_post_meta( $post->ID, self::META_URN, true ) ) {
-			$actions['truonggiang_linkedin'] = esc_html__( 'Shared on LinkedIn', 'truonggiang-linkedin' );
+		$urn = (string) get_post_meta( $post->ID, self::META_URN, true );
+		if ( '' !== $urn ) {
+			$link = self::post_url( $urn );
+			if ( '' === $link ) {
+				$actions['truonggiang_linkedin'] = esc_html__( 'Shared on LinkedIn', 'truonggiang-linkedin' );
+			} else {
+				$actions['truonggiang_linkedin'] = '<a href="' . esc_url( $link ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Shared on LinkedIn', 'truonggiang-linkedin' ) . '</a>';
+			}
 			return $actions;
 		}
 
@@ -199,6 +224,20 @@ class TRUONGGIANG_LinkedIn_Share {
 
 		$actions['truonggiang_linkedin'] = '<a href="' . esc_url( $url ) . '">' . esc_html__( 'Post to LinkedIn', 'truonggiang-linkedin' ) . '</a>';
 		return $actions;
+	}
+
+	/**
+	 * The public LinkedIn page for a post URN, for example urn:li:share:123 or urn:li:ugcPost:123.
+	 * Returns an empty string for anything else, so nothing unexpected ends up in a link.
+	 *
+	 * @param string $urn Post URN returned by LinkedIn.
+	 * @return string
+	 */
+	public static function post_url( $urn ) {
+		if ( ! preg_match( '/^urn:li:(share|ugcPost):\d+$/', (string) $urn ) ) {
+			return '';
+		}
+		return 'https://www.linkedin.com/feed/update/' . $urn . '/';
 	}
 
 	public static function handle_manual_share() {
@@ -220,14 +259,19 @@ class TRUONGGIANG_LinkedIn_Share {
 				)
 			);
 		} else {
-			TRUONGGIANG_LinkedIn_Settings::flash( 'success', __( 'Shared to LinkedIn.', 'truonggiang-linkedin' ) );
+			$message = __( 'Shared to LinkedIn.', 'truonggiang-linkedin' );
+			$note    = (string) ( self::last_result()['note'] ?? '' );
+			if ( '' !== $note ) {
+				$message .= ' ' . $note;
+			}
+			TRUONGGIANG_LinkedIn_Settings::flash( 'success', $message );
 		}
 
 		wp_safe_redirect( admin_url( 'edit.php' ) );
 		exit;
 	}
 
-	private static function record( $post, $ok, $message ) {
+	private static function record( $post, $ok, $message, $note = '' ) {
 		update_option(
 			self::OPTION_LAST,
 			array(
@@ -236,9 +280,206 @@ class TRUONGGIANG_LinkedIn_Share {
 				'time'    => time(),
 				'ok'      => (bool) $ok,
 				'message' => (string) $message,
+				'note'    => (string) $note,
 			),
 			false
 		);
+	}
+
+	/**
+	 * Uploads the featured image and returns its LinkedIn image URN. An empty string means the post has no
+	 * featured image.
+	 *
+	 * @param WP_Post $post      The post.
+	 * @param string  $token     Bearer token.
+	 * @param string  $owner_urn urn:li:person:{id}.
+	 * @return string|WP_Error
+	 */
+	private static function upload_thumbnail( $post, $token, $owner_urn ) {
+		$thumb_id = (int) get_post_thumbnail_id( $post->ID );
+		if ( 0 === $thumb_id ) {
+			return '';
+		}
+
+		$bytes = self::image_bytes( $thumb_id );
+		if ( is_wp_error( $bytes ) ) {
+			return $bytes;
+		}
+
+		return TRUONGGIANG_LinkedIn_Api::upload_image( $token, $owner_urn, $bytes );
+	}
+
+	/**
+	 * The featured image as bytes LinkedIn accepts. Images with a side over MAX_SIDE are scaled down, and formats
+	 * other than JPG, PNG and GIF are converted to JPG. Without an image editor, the file is sent as it is, and a
+	 * format LinkedIn does not take is an error.
+	 *
+	 * @param int $thumb_id Attachment ID.
+	 * @return string|WP_Error
+	 */
+	private static function image_bytes( $thumb_id ) {
+		$mime    = (string) get_post_mime_type( $thumb_id );
+		$convert = ! in_array( $mime, self::IMAGE_TYPES, true );
+		$path    = (string) get_attached_file( $thumb_id );
+
+		if ( '' === $path || ! is_readable( $path ) ) {
+			// Offloaded media (R2) may have no local copy, so download the original.
+			if ( $convert ) {
+				return self::format_error();
+			}
+			return self::download( (string) wp_get_attachment_url( $thumb_id ) );
+		}
+
+		$editor = wp_get_image_editor( $path );
+		if ( is_wp_error( $editor ) ) {
+			return $convert ? self::format_error() : self::read( $path );
+		}
+
+		$size   = $editor->get_size();
+		$resize = max( (int) $size['width'], (int) $size['height'] ) > self::MAX_SIDE;
+		if ( ! $resize && ! $convert ) {
+			return self::read( $path );
+		}
+
+		return self::render_with_editor( $editor, $resize, $convert ? 'image/jpeg' : $mime );
+	}
+
+	/**
+	 * @param WP_Image_Editor $editor Editor loaded with the image.
+	 * @param bool            $resize Whether to scale the image down to MAX_SIDE.
+	 * @param string          $mime   Output format.
+	 * @return string|WP_Error
+	 */
+	private static function render_with_editor( $editor, $resize, $mime ) {
+		if ( $resize ) {
+			$done = $editor->resize( self::MAX_SIDE, self::MAX_SIDE, false );
+			if ( is_wp_error( $done ) ) {
+				return $done;
+			}
+		}
+
+		$tmp = wp_tempnam( 'truonggiang-linkedin' );
+		if ( ! $tmp ) {
+			return new WP_Error( 'image_temp', __( 'A temporary file could not be created for the image.', 'truonggiang-linkedin' ) );
+		}
+
+		$saved = $editor->save( $tmp, $mime );
+		$bytes = is_wp_error( $saved ) ? $saved : self::read( $tmp );
+
+		if ( is_file( $tmp ) ) {
+			unlink( $tmp );
+		}
+		return $bytes;
+	}
+
+	/**
+	 * @param string $url Attachment URL.
+	 * @return string|WP_Error
+	 */
+	private static function download( $url ) {
+		if ( '' === $url ) {
+			return new WP_Error( 'image_missing', __( 'The featured image file could not be found.', 'truonggiang-linkedin' ) );
+		}
+
+		$response = wp_remote_get( $url, array( 'timeout' => 30 ) );
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( 200 !== $code ) {
+			return new WP_Error(
+				'image_download',
+				/* translators: %d: HTTP status code */
+				sprintf( __( 'The featured image could not be downloaded (HTTP %d).', 'truonggiang-linkedin' ), $code )
+			);
+		}
+
+		return (string) wp_remote_retrieve_body( $response );
+	}
+
+	/**
+	 * @param string $path File path.
+	 * @return string|WP_Error
+	 */
+	private static function read( $path ) {
+		$bytes = file_get_contents( $path );
+		if ( false === $bytes ) {
+			return new WP_Error( 'image_read', __( 'The featured image file could not be read.', 'truonggiang-linkedin' ) );
+		}
+		return $bytes;
+	}
+
+	private static function format_error() {
+		return new WP_Error( 'image_format', __( 'LinkedIn takes only JPG, PNG and GIF images, and this one could not be converted.', 'truonggiang-linkedin' ) );
+	}
+
+	/**
+	 * The article card: the post link, title, description and the uploaded image.
+	 *
+	 * @param WP_Post $post      The post.
+	 * @param string  $image_urn urn:li:image:{id}.
+	 * @return array
+	 */
+	private static function article_content( $post, $image_urn ) {
+		$article = array(
+			'source'    => get_permalink( $post ),
+			'title'     => self::title( $post ),
+			'thumbnail' => $image_urn,
+		);
+
+		$description = self::cut( self::excerpt( $post ), self::DESCRIPTION_LENGTH );
+		if ( '' !== $description ) {
+			$article['description'] = $description;
+		}
+
+		return array( 'article' => $article );
+	}
+
+	/**
+	 * True when LinkedIn answered with a 4xx status. Network failures and 5xx responses do not count, because the
+	 * post may already exist in those cases and a retry could post it twice.
+	 *
+	 * @param WP_Error $error Error from create_post.
+	 * @return bool
+	 */
+	private static function is_client_error( $error ) {
+		$data   = $error->get_error_data();
+		$status = is_array( $data ) ? (int) ( $data['status'] ?? 0 ) : 0;
+		return 'linkedin_http' === $error->get_error_code() && $status >= 400 && $status < 500;
+	}
+
+	private static function no_image_note( $error ) {
+		return sprintf(
+			/* translators: %s: reason the image was not used */
+			__( 'Posted without the image: %s', 'truonggiang-linkedin' ),
+			$error->get_error_message()
+		);
+	}
+
+	private static function title( $post ) {
+		return mb_substr( self::plain_text( $post->post_title ), 0, self::TITLE_LENGTH );
+	}
+
+	private static function excerpt( $post ) {
+		if ( '' !== trim( (string) $post->post_excerpt ) ) {
+			return self::plain_text( $post->post_excerpt );
+		}
+		return wp_trim_words( self::plain_text( strip_shortcodes( $post->post_content ) ), 40, '…' );
+	}
+
+	/**
+	 * Shortens text to at most $max characters, ending in an ellipsis when it is cut.
+	 *
+	 * @param string $text Text to shorten.
+	 * @param int    $max  Maximum length in characters.
+	 * @return string
+	 */
+	private static function cut( $text, $max ) {
+		if ( mb_strlen( $text ) <= $max ) {
+			return $text;
+		}
+		return $max > 1 ? rtrim( mb_substr( $text, 0, $max - 1 ) ) . '…' : '';
 	}
 
 	/**

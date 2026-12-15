@@ -1,8 +1,8 @@
 <?php
 /**
- * LinkedIn HTTP calls: the OAuth code exchange, the member lookup and creating a post.
+ * LinkedIn HTTP calls: the OAuth code exchange, the member lookup, image uploads and creating a post.
  *
- * Follows LinkedIn's 3-legged OAuth guide and the Posts API (POST /rest/posts).
+ * Follows LinkedIn's 3-legged OAuth guide, the Images API and the Posts API (POST /rest/posts).
  *
  * @package truonggiang_linkedin
  */
@@ -17,6 +17,7 @@ class TRUONGGIANG_LinkedIn_Api {
 	const TOKEN_URL    = 'https://www.linkedin.com/oauth/v2/accessToken';
 	const USERINFO_URL = 'https://api.linkedin.com/v2/userinfo';
 	const POSTS_URL    = 'https://api.linkedin.com/rest/posts';
+	const IMAGES_URL   = 'https://api.linkedin.com/rest/images';
 
 	/**
 	 * w_member_social lets the app post for the member (the "Share on LinkedIn" product). openid and profile
@@ -116,14 +117,77 @@ class TRUONGGIANG_LinkedIn_Api {
 	}
 
 	/**
-	 * Publish a text post to the member's feed.
+	 * Upload image bytes for a member and return the image URN a post can reference.
+	 *
+	 * Two steps: initializeUpload registers the upload and returns an uploadUrl, then the bytes are PUT to that URL.
+	 * The image is still PROCESSING when this returns. The w_member_social token cannot read its status, so a post
+	 * that references it too early can be rejected. The share then falls back to a text-only post.
 	 *
 	 * @param string $access_token Bearer token.
-	 * @param string $author_urn   urn:li:person:{id}.
-	 * @param string $commentary   Post text.
+	 * @param string $owner_urn    urn:li:person:{id}.
+	 * @param string $bytes        JPG, PNG or GIF file contents.
+	 * @return string|WP_Error urn:li:image:{id}
+	 */
+	public static function upload_image( $access_token, $owner_urn, $bytes ) {
+		$response = wp_remote_post(
+			self::IMAGES_URL . '?action=initializeUpload',
+			array(
+				'timeout' => 15,
+				'headers' => array_merge( self::headers( $access_token ), array( 'Content-Type' => 'application/json' ) ),
+				'body'    => wp_json_encode( array( 'initializeUploadRequest' => array( 'owner' => $owner_urn ) ) ),
+			)
+		);
+
+		$data = self::decode( $response, null );
+		if ( is_wp_error( $data ) ) {
+			return $data;
+		}
+
+		$value      = is_array( $data['value'] ?? null ) ? $data['value'] : array();
+		$upload_url = (string) ( $value['uploadUrl'] ?? '' );
+		$image      = (string) ( $value['image'] ?? '' );
+		if ( '' === $upload_url || '' === $image ) {
+			return new WP_Error( 'linkedin_no_upload_url', __( 'LinkedIn did not return an upload URL for the image.', 'truonggiang-linkedin' ) );
+		}
+
+		$put = wp_remote_request(
+			$upload_url,
+			array(
+				'method'  => 'PUT',
+				'timeout' => 60,
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $access_token,
+					'Content-Type'  => 'application/octet-stream',
+				),
+				'body'    => $bytes,
+			)
+		);
+		if ( is_wp_error( $put ) ) {
+			return $put;
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $put );
+		if ( $code < 200 || $code > 299 ) {
+			return new WP_Error(
+				'linkedin_upload_failed',
+				/* translators: %d: HTTP status code */
+				sprintf( __( 'LinkedIn rejected the image upload (HTTP %d).', 'truonggiang-linkedin' ), $code )
+			);
+		}
+
+		return $image;
+	}
+
+	/**
+	 * Publish a post to the member's feed: text only, or with content such as an article card.
+	 *
+	 * @param string     $access_token Bearer token.
+	 * @param string     $author_urn   urn:li:person:{id}.
+	 * @param string     $commentary   Post text.
+	 * @param array|null $content      Optional content object, for example array( 'article' => array( ... ) ).
 	 * @return string|WP_Error The new post's URN (x-restli-id).
 	 */
-	public static function create_post( $access_token, $author_urn, $commentary ) {
+	public static function create_post( $access_token, $author_urn, $commentary, $content = null ) {
 		$body = array(
 			'author'                    => $author_urn,
 			'commentary'                => $commentary,
@@ -136,17 +200,15 @@ class TRUONGGIANG_LinkedIn_Api {
 			'lifecycleState'            => 'PUBLISHED',
 			'isReshareDisabledByAuthor' => false,
 		);
+		if ( null !== $content ) {
+			$body['content'] = $content;
+		}
 
 		$response = wp_remote_post(
 			self::POSTS_URL,
 			array(
 				'timeout' => 15,
-				'headers' => array(
-					'Authorization'             => 'Bearer ' . $access_token,
-					'Content-Type'              => 'application/json',
-					'LinkedIn-Version'          => self::API_VERSION,
-					'X-Restli-Protocol-Version' => '2.0.0',
-				),
+				'headers' => array_merge( self::headers( $access_token ), array( 'Content-Type' => 'application/json' ) ),
 				'body'    => wp_json_encode( $body ),
 			)
 		);
@@ -170,10 +232,24 @@ class TRUONGGIANG_LinkedIn_Api {
 	}
 
 	/**
+	 * Headers every versioned REST call needs.
+	 *
+	 * @param string $access_token Bearer token.
+	 * @return array
+	 */
+	private static function headers( $access_token ) {
+		return array(
+			'Authorization'             => 'Bearer ' . $access_token,
+			'LinkedIn-Version'          => self::API_VERSION,
+			'X-Restli-Protocol-Version' => '2.0.0',
+		);
+	}
+
+	/**
 	 * Turn an HTTP response into an array, or a WP_Error with LinkedIn's message.
 	 *
 	 * @param array|WP_Error $response Response from wp_remote_*.
-	 * @param int            $expected Status code that means success.
+	 * @param int|null       $expected Status code that means success. Null accepts any 2xx.
 	 * @return array|WP_Error
 	 */
 	private static function decode( $response, $expected ) {
@@ -185,7 +261,8 @@ class TRUONGGIANG_LinkedIn_Api {
 		$data = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 		$data = is_array( $data ) ? $data : array();
 
-		if ( $code !== $expected ) {
+		$ok = null === $expected ? ( $code >= 200 && $code <= 299 ) : ( $code === $expected );
+		if ( ! $ok ) {
 			$message = $data['error_description'] ?? $data['message'] ?? $data['error'] ?? '';
 			if ( ! is_string( $message ) || '' === $message ) {
 				$message = 'HTTP ' . $code;
