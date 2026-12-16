@@ -21,6 +21,8 @@ function truonggiang_defaults() {
 		'email'      => 'hello@example.com',
 		'linkedin'   => 'https://www.linkedin.com/in/your-profile',
 		'github'     => 'https://github.com/your-username',
+		'tiktok'     => 'https://www.tiktok.com/@code.cua.giang',
+		'youtube'    => 'https://www.youtube.com/@gianglamdev',
 	);
 }
 
@@ -83,6 +85,8 @@ function truonggiang_contact_channels() {
 	$email    = get_theme_mod( 'truonggiang_email', $defaults['email'] );
 	$linkedin = get_theme_mod( 'truonggiang_linkedin', $defaults['linkedin'] );
 	$github   = get_theme_mod( 'truonggiang_github', $defaults['github'] );
+	$tiktok   = get_theme_mod( 'truonggiang_tiktok', $defaults['tiktok'] );
+	$youtube  = get_theme_mod( 'truonggiang_youtube', $defaults['youtube'] );
 	$channels = array();
 
 	if ( $email ) {
@@ -107,6 +111,22 @@ function truonggiang_contact_channels() {
 			'label' => 'GitHub',
 			'value' => truonggiang_display_url( $github ),
 			'href'  => $github,
+		);
+	}
+	if ( $tiktok ) {
+		$channels[] = array(
+			'key'   => 'tiktok',
+			'label' => 'TikTok',
+			'value' => truonggiang_display_url( $tiktok ),
+			'href'  => $tiktok,
+		);
+	}
+	if ( $youtube ) {
+		$channels[] = array(
+			'key'   => 'youtube',
+			'label' => 'YouTube',
+			'value' => truonggiang_display_url( $youtube ),
+			'href'  => $youtube,
 		);
 	}
 
@@ -254,6 +274,38 @@ function truonggiang_customize_register( $wp_customize ) {
 		array(
 			'section' => 'truonggiang_profile',
 			'label'   => __( 'GitHub URL', 'truonggiang' ),
+			'type'    => 'url',
+		)
+	);
+
+	$wp_customize->add_setting(
+		'truonggiang_tiktok',
+		array(
+			'default'           => $defaults['tiktok'],
+			'sanitize_callback' => 'esc_url_raw',
+		)
+	);
+	$wp_customize->add_control(
+		'truonggiang_tiktok',
+		array(
+			'section' => 'truonggiang_profile',
+			'label'   => __( 'TikTok URL', 'truonggiang' ),
+			'type'    => 'url',
+		)
+	);
+
+	$wp_customize->add_setting(
+		'truonggiang_youtube',
+		array(
+			'default'           => $defaults['youtube'],
+			'sanitize_callback' => 'esc_url_raw',
+		)
+	);
+	$wp_customize->add_control(
+		'truonggiang_youtube',
+		array(
+			'section' => 'truonggiang_profile',
+			'label'   => __( 'YouTube URL', 'truonggiang' ),
 			'type'    => 'url',
 		)
 	);
