@@ -48,14 +48,46 @@ while ( have_posts() ) :
 			</header>
 
 			<?php if ( $images ) : ?>
-				<div class="project__gallery">
+				<?php $total = count( $images ); ?>
+				<div class="project__gallery" data-project-gallery>
+					<p class="kicker project__gallery-hint"><?php esc_html_e( 'Click an image to enlarge', 'truonggiang' ); ?></p>
+					<ul class="project__thumbs">
+						<?php foreach ( $images as $index => $image_id ) : ?>
+							<?php
+							$alt = (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true );
+							$alt = '' !== $alt ? $alt : get_the_title( $post_id );
+							?>
+							<li>
+								<?php /* The link goes to the full-size file, so the thumbnails still open the image without JavaScript. */ ?>
+								<a class="project__thumb" href="<?php echo esc_url( (string) wp_get_attachment_url( $image_id ) ); ?>" data-lightbox-index="<?php echo esc_attr( (string) $index ); ?>" aria-label="<?php echo esc_attr( sprintf( /* translators: 1: image number, 2: number of images. */ __( 'Enlarge image %1$d of %2$d', 'truonggiang' ), $index + 1, $total ) ); ?>">
+									<?php echo wp_get_attachment_image( $image_id, 'medium', false, array( 'alt' => $alt ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_get_attachment_image() escapes its output. ?>
+								</a>
+							</li>
+						<?php endforeach; ?>
+					</ul>
+				</div>
+
+				<dialog class="project-lightbox" data-project-lightbox aria-label="<?php esc_attr_e( 'Project images', 'truonggiang' ); ?>">
+					<div class="project-lightbox__bar">
+						<p class="project-lightbox__count mono" data-lightbox-count aria-live="polite"></p>
+						<button type="button" class="project-lightbox__close" data-lightbox-close aria-label="<?php esc_attr_e( 'Close', 'truonggiang' ); ?>">&times;</button>
+					</div>
 					<?php foreach ( $images as $image_id ) : ?>
-						<?php $alt = (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true ); ?>
-						<figure class="project__image">
-							<?php echo wp_get_attachment_image( $image_id, 'large', false, array( 'alt' => '' !== $alt ? $alt : get_the_title( $post_id ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_get_attachment_image() escapes its output. ?>
+						<?php
+						$alt = (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true );
+						$alt = '' !== $alt ? $alt : get_the_title( $post_id );
+						?>
+						<figure class="project-lightbox__slide" data-lightbox-slide hidden>
+							<?php echo wp_get_attachment_image( $image_id, 'full', false, array( 'alt' => $alt ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_get_attachment_image() escapes its output. ?>
 						</figure>
 					<?php endforeach; ?>
-				</div>
+					<?php if ( $total > 1 ) : ?>
+						<div class="project-lightbox__nav">
+							<button type="button" class="brutal-btn" data-lightbox-prev>← <?php esc_html_e( 'Previous', 'truonggiang' ); ?></button>
+							<button type="button" class="brutal-btn" data-lightbox-next><?php esc_html_e( 'Next', 'truonggiang' ); ?> →</button>
+						</div>
+					<?php endif; ?>
+				</dialog>
 			<?php endif; ?>
 
 			<div class="project__body">

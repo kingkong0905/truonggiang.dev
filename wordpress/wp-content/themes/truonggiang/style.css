@@ -1131,31 +1131,120 @@ button {
 }
 
 .project__gallery {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
-	gap: 1rem;
 	margin-top: 2.5rem;
 }
 
-.project__image {
+.project__gallery-hint {
+	margin-bottom: 0.75rem;
+}
+
+.project__thumbs {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+	gap: 0.75rem;
 	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.project__thumb {
+	display: block;
 	overflow: hidden;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--card);
+	cursor: zoom-in;
+	transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
 
-/* An odd number of images leaves one alone in the last row, so that image takes the full width. */
-.project__image:last-child:nth-child(odd) {
-	grid-column: 1 / -1;
+.project__thumb:hover,
+.project__thumb:focus-visible {
+	box-shadow: var(--shadow-hard-sm);
+	transform: translate(-2px, -2px);
 }
 
-.project__image img {
+.project__thumb:focus-visible {
+	outline: 2px solid var(--primary);
+	outline-offset: 3px;
+}
+
+.project__thumb img {
 	display: block;
 	width: 100%;
 	height: auto;
-	aspect-ratio: 16 / 10;
+	aspect-ratio: 4 / 3;
 	object-fit: cover;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.project__thumb {
+		transition: none;
+	}
+
+	.project__thumb:hover,
+	.project__thumb:focus-visible {
+		transform: none;
+	}
+}
+
+/* The full-size viewer. Its layout is a column: a bar with the count and close, the image, then Previous and Next. */
+.project-lightbox {
+	box-sizing: border-box;
+	width: min(calc(100% - 2rem), 72rem);
+	max-height: calc(100% - 2rem);
+	padding: 0.75rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--background);
+	color: var(--foreground);
+}
+
+.project-lightbox[open] {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+}
+
+.project-lightbox::backdrop {
+	background: oklch(0.2 0.025 30 / 0.8);
+}
+
+.project-lightbox__bar,
+.project-lightbox__nav {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+.project-lightbox__count {
+	font-size: 0.875rem;
+	color: var(--muted-foreground);
+}
+
+.project-lightbox__close {
+	width: 2.25rem;
+	height: 2.25rem;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--card);
+	font-size: 1.25rem;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.project-lightbox__slide {
+	margin: 0;
+	text-align: center;
+}
+
+.project-lightbox__slide img {
+	display: inline-block;
+	width: auto;
+	height: auto;
+	max-width: 100%;
+	max-height: 70vh;
+	object-fit: contain;
 }
 
 .project__stack {

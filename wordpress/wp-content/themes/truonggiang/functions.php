@@ -120,6 +120,17 @@ function truonggiang_enqueue_assets() {
 		(string) filemtime( get_theme_file_path( 'assets/js/load-more.js' ) ),
 		array( 'in_footer' => true, 'strategy' => 'defer' )
 	);
+
+	// Only the project page has a gallery to enlarge.
+	if ( is_singular( 'project' ) ) {
+		wp_enqueue_script(
+			'truonggiang-project-gallery',
+			get_theme_file_uri( 'assets/js/project-gallery.js' ),
+			array(),
+			(string) filemtime( get_theme_file_path( 'assets/js/project-gallery.js' ) ),
+			array( 'in_footer' => true, 'strategy' => 'defer' )
+		);
+	}
 }
 add_action( 'wp_enqueue_scripts', 'truonggiang_enqueue_assets' );
 
