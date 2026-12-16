@@ -1,0 +1,47 @@
+/*
+ * Project editor: the "Project images" panel. Loaded on the project editor only (see truonggiang_enqueue_project_admin()).
+ *
+ * The thumbnails are inline blocks, not grid or flex items: jQuery UI sortable cannot drag grid or flex children
+ * sideways, but it sorts inline blocks correctly.
+ */
+
+.truonggiang-project-images__list {
+	margin: 0 0 0.75rem;
+	padding: 0;
+	list-style: none;
+}
+
+.truonggiang-project-images__item,
+.truonggiang-project-images__placeholder {
+	display: inline-block;
+	vertical-align: top;
+	box-sizing: border-box;
+	width: 9rem;
+	margin: 0 0.75rem 0.75rem 0;
+	padding: 0.375rem;
+}
+
+.truonggiang-project-images__item {
+	border: 1px solid #c3c4c7;
+	background: #fff;
+	cursor: move;
+}
+
+.truonggiang-project-images__item img {
+	display: block;
+	width: 100%;
+	height: auto;
+	aspect-ratio: 4 / 3;
+	object-fit: cover;
+}
+
+.truonggiang-project-images__remove {
+	display: block;
+	margin-top: 0.375rem;
+	cursor: pointer;
+}
+
+.truonggiang-project-images__placeholder {
+	border: 1px dashed #8c8f94;
+	background: transparent;
+}

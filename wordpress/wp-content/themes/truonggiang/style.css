@@ -1130,6 +1130,38 @@ button {
 	margin-top: 1.75rem;
 }
 
+.project__gallery {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+	gap: 1rem;
+	margin-top: 2.5rem;
+}
+
+.project__image {
+	margin: 0;
+	overflow: hidden;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--card);
+}
+
+/* An odd number of images leaves one alone in the last row, so that image takes the full width. */
+.project__image:last-child:nth-child(odd) {
+	grid-column: 1 / -1;
+}
+
+.project__image img {
+	display: block;
+	width: 100%;
+	height: auto;
+	aspect-ratio: 16 / 10;
+	object-fit: cover;
+}
+
+.project__stack {
+	margin-top: 0.75rem;
+}
+
 .project__body {
 	display: grid;
 	gap: 3rem;

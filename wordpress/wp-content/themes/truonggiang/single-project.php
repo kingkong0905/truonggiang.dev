@@ -1,6 +1,6 @@
 <?php
 /**
- * One project: overview, highlights, tags and the conceptual flow.
+ * One project: its images, overview, role, tech stack, highlights and the conceptual flow.
  *
  * @package truonggiang
  */
@@ -12,10 +12,17 @@ while ( have_posts() ) :
 
 	$post_id    = get_the_ID();
 	$category   = get_post_meta( $post_id, 'project_category', true );
+	$role       = trim( (string) get_post_meta( $post_id, 'project_role', true ) );
+	$images     = truonggiang_project_images( $post_id );
 	$highlights = truonggiang_lines( get_post_meta( $post_id, 'project_highlights', true ) );
 	$flow       = truonggiang_lines( get_post_meta( $post_id, 'project_flow', true ) );
 	$tags       = get_the_terms( $post_id, 'project_tag' );
 	$tags       = is_array( $tags ) ? $tags : array();
+	$stack      = truonggiang_project_tech_stack( $post_id );
+	if ( ! $stack ) {
+		// Projects without a tech stack yet show their tags there instead.
+		$stack = wp_list_pluck( $tags, 'name' );
+	}
 	$next       = get_adjacent_post( false, '', false );
 	$archive    = get_post_type_archive_link( 'project' );
 	?>
@@ -40,6 +47,17 @@ while ( have_posts() ) :
 				<?php endif; ?>
 			</header>
 
+			<?php if ( $images ) : ?>
+				<div class="project__gallery">
+					<?php foreach ( $images as $image_id ) : ?>
+						<?php $alt = (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true ); ?>
+						<figure class="project__image">
+							<?php echo wp_get_attachment_image( $image_id, 'large', false, array( 'alt' => '' !== $alt ? $alt : get_the_title( $post_id ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_get_attachment_image() escapes its output. ?>
+						</figure>
+					<?php endforeach; ?>
+				</div>
+			<?php endif; ?>
+
 			<div class="project__body">
 				<div class="project__content entry-content">
 					<?php the_content(); ?>
@@ -55,10 +73,21 @@ while ( have_posts() ) :
 						</ul>
 					<?php endif; ?>
 
-					<?php if ( $tags ) : ?>
+					<?php if ( '' !== $role ) : ?>
 						<div class="aside-block">
-							<p class="kicker"><?php esc_html_e( 'Built with', 'truonggiang' ); ?></p>
-							<p class="aside-block__text"><?php echo esc_html( implode( ' · ', wp_list_pluck( $tags, 'name' ) ) ); ?></p>
+							<p class="kicker"><?php esc_html_e( 'My role', 'truonggiang' ); ?></p>
+							<p class="aside-block__text"><?php echo esc_html( $role ); ?></p>
+						</div>
+					<?php endif; ?>
+
+					<?php if ( $stack ) : ?>
+						<div class="aside-block">
+							<p class="kicker"><?php esc_html_e( 'Tech stack', 'truonggiang' ); ?></p>
+							<ul class="chip-list project__stack">
+								<?php foreach ( $stack as $tech ) : ?>
+									<li class="chip chip--card"><?php echo esc_html( $tech ); ?></li>
+								<?php endforeach; ?>
+							</ul>
 						</div>
 					<?php endif; ?>
 				</aside>
