@@ -109,17 +109,94 @@ class TRUONGGIANG_LinkedIn_Gemini {
 			return new WP_Error( 'gemini_reply', __( 'Gemini sent a reply that could not be read.', 'truonggiang-linkedin' ) );
 		}
 
-		$decoded = json_decode( self::reply_text( $body ), true );
-		$text    = is_array( $decoded ) && isset( $decoded['text'] ) && is_string( $decoded['text'] ) ? trim( $decoded['text'] ) : '';
-		if ( '' === $text ) {
-			return new WP_Error( 'gemini_empty', __( 'Gemini did not write any post text.', 'truonggiang-linkedin' ) );
+		return self::post_text( $body );
+	}
+
+	/**
+	 * The post text in Gemini's reply. The reply should be JSON with a text key. Plain text, JSON with another key name
+	 * and a list of paragraphs are also accepted. When there is no text, the error says why: the block or finish reason
+	 * from Google, and the start of the reply.
+	 *
+	 * @param array $body Decoded generateContent response.
+	 * @return string|WP_Error
+	 */
+	private static function post_text( array $body ) {
+		$raw = trim( self::reply_text( $body ) );
+		// A model can wrap JSON in a code fence even when JSON is requested.
+		$raw = trim( (string) preg_replace( '/^```(?:json)?\s*|\s*```$/i', '', $raw ) );
+
+		$decoded = json_decode( $raw, true );
+		if ( is_array( $decoded ) ) {
+			$text = self::text_in( $decoded );
+		} elseif ( is_string( $decoded ) ) {
+			$text = trim( $decoded );
+		} elseif ( '' !== $raw && ! in_array( $raw[0], array( '{', '[' ), true ) ) {
+			$text = $raw;
+		} else {
+			$text = '';
 		}
 
+		if ( '' === $text ) {
+			return new WP_Error( 'gemini_empty', self::empty_message( $body, $raw ) );
+		}
 		return $text;
 	}
 
 	/**
-	 * The text parts of the first candidate, joined.
+	 * The text in a decoded JSON reply: the text key, a list of paragraphs under it, or else the first string value.
+	 *
+	 * @param array $decoded Decoded JSON reply.
+	 * @return string Empty when the reply holds no text.
+	 */
+	private static function text_in( array $decoded ) {
+		$value = $decoded['text'] ?? null;
+		if ( is_array( $value ) ) {
+			$value = implode( "\n\n", array_filter( array_map( 'trim', array_filter( $value, 'is_string' ) ) ) );
+		}
+		if ( is_string( $value ) && '' !== trim( $value ) ) {
+			return trim( $value );
+		}
+		foreach ( $decoded as $item ) {
+			if ( is_string( $item ) && '' !== trim( $item ) ) {
+				return trim( $item );
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * The error when Gemini wrote no text: Google's block or finish reason, and the start of the reply.
+	 *
+	 * @param array  $body Decoded generateContent response.
+	 * @param string $raw  The reply text, trimmed.
+	 * @return string
+	 */
+	private static function empty_message( array $body, $raw ) {
+		$block  = (string) ( $body['promptFeedback']['blockReason'] ?? '' );
+		$finish = (string) ( $body['candidates'][0]['finishReason'] ?? '' );
+		if ( '' !== $block ) {
+			/* translators: %s: Google's block reason */
+			$reason = sprintf( __( 'Google blocked the request: %s', 'truonggiang-linkedin' ), $block );
+		} elseif ( '' !== $finish ) {
+			/* translators: %s: Google's finish reason */
+			$reason = sprintf( __( 'finish reason %s', 'truonggiang-linkedin' ), $finish );
+		} elseif ( '' !== $raw ) {
+			$reason = __( 'the reply had no usable text', 'truonggiang-linkedin' );
+		} else {
+			$reason = __( 'the reply was empty', 'truonggiang-linkedin' );
+		}
+
+		/* translators: %s: reason Gemini wrote no text */
+		$message = sprintf( __( 'Gemini did not write any post text (%s).', 'truonggiang-linkedin' ), $reason );
+		if ( '' !== $raw ) {
+			/* translators: %s: start of Gemini's reply */
+			$message .= ' ' . sprintf( __( 'The reply began: "%s"', 'truonggiang-linkedin' ), mb_substr( (string) preg_replace( '/\s+/', ' ', $raw ), 0, 120 ) );
+		}
+		return $message;
+	}
+
+	/**
+	 * The text parts of the first candidate, joined. Thinking parts (thought: true) are not part of the answer.
 	 *
 	 * @param array $body Decoded generateContent response.
 	 * @return string
@@ -127,6 +204,9 @@ class TRUONGGIANG_LinkedIn_Gemini {
 	private static function reply_text( array $body ) {
 		$text = '';
 		foreach ( (array) ( $body['candidates'][0]['content']['parts'] ?? array() ) as $part ) {
+			if ( ! empty( $part['thought'] ) ) {
+				continue;
+			}
 			if ( isset( $part['text'] ) && is_string( $part['text'] ) ) {
 				$text .= $part['text'];
 			}
