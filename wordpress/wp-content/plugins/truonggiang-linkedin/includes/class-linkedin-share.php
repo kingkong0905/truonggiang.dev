@@ -6,10 +6,10 @@
  * is the same approach the R2 uploader uses, and it does not depend on WP-Cron loopback requests. Each post is
  * shared once: the LinkedIn post URN is kept in post meta, so later edits never post again.
  *
- * The post goes out as a native LinkedIn post: the title, the article text and a link back to the blog post. When
- * the post has a featured image, it is uploaded to LinkedIn and attached as a single image. If the image cannot be
- * used, the post goes out without it and the reason is kept as a note. Text longer than LinkedIn's limit is cut, and
- * the link points to the rest on the blog.
+ * The post goes out as a native LinkedIn post: the title, a summary that Gemini writes from the article, and a link back
+ * to the blog post. When the post has a featured image, it is uploaded to LinkedIn and attached as a single image. If
+ * the image cannot be used, the post goes out without it and the reason is kept as a note. If Gemini is not set up, or
+ * its text is too long for LinkedIn, nothing is posted and the reason is kept as the last result.
  *
  * @package truonggiang_linkedin
  */
@@ -194,7 +194,11 @@ class TRUONGGIANG_LinkedIn_Share {
 		$token  = $connection['access_token'];
 		$author = $connection['person_urn'];
 		$text   = self::build_text( $post );
-		$note   = '';
+		if ( is_wp_error( $text ) ) {
+			self::record( $post, false, $text->get_error_message() );
+			return $text;
+		}
+		$note = '';
 
 		$content = null;
 		$image   = self::upload_thumbnail( $post, $token, $author );
@@ -223,33 +227,42 @@ class TRUONGGIANG_LinkedIn_Share {
 	}
 
 	/**
-	 * The text of the LinkedIn post: title, article text, then the link back to the post.
+	 * The text of the LinkedIn post: the title, the summary Gemini writes from the article, then the link back to the
+	 * post. Gemini keeps its summary short, so nothing is cut here. If the whole post is still over the limit, an error
+	 * is returned and nothing is posted.
 	 *
 	 * @param WP_Post $post The post.
-	 * @return string
+	 * @return string|WP_Error
 	 */
 	public static function build_text( $post ) {
-		$title = self::title( $post );
-		$url   = get_permalink( $post );
-		$body  = self::body( $post );
-
-		// The article text gives way first, so the link always fits. The four characters are the two line breaks
-		// between title, text and link. Lengths are counted after escaping, because LinkedIn counts what it receives.
-		$link = self::escape_commentary( self::CTA . $url );
-		$head = self::escape_commentary( $title );
-		$room = self::MAX_LENGTH - mb_strlen( $head ) - mb_strlen( $link ) - 4;
-		$body = self::cut_commentary( $body, $room );
+		$title   = self::title( $post );
+		$written = TRUONGGIANG_LinkedIn_Gemini::write_post( $title, self::body( $post ) );
+		if ( is_wp_error( $written ) ) {
+			return $written;
+		}
 
 		$parts = array();
-		if ( '' !== $head ) {
-			$parts[] = $head;
+		if ( '' !== $title ) {
+			$parts[] = self::escape_commentary( $title );
 		}
-		if ( '' !== $body ) {
-			$parts[] = $body;
-		}
-		$parts[] = $link;
+		$parts[] = self::escape_commentary( $written );
+		$parts[] = self::escape_commentary( self::CTA . get_permalink( $post ) );
 
-		return implode( "\n\n", $parts );
+		// Counted after escaping, because LinkedIn counts what it receives.
+		$text = implode( "\n\n", $parts );
+		if ( mb_strlen( $text ) > self::MAX_LENGTH ) {
+			return new WP_Error(
+				'too_long',
+				sprintf(
+					/* translators: 1: length of the post, 2: LinkedIn's limit */
+					__( 'Gemini wrote a post of %1$d characters, over the %2$d-character limit, so nothing was posted. Use "Post to LinkedIn" to try again.', 'truonggiang-linkedin' ),
+					mb_strlen( $text ),
+					self::MAX_LENGTH
+				)
+			);
+		}
+
+		return $text;
 	}
 
 	/**
@@ -264,38 +277,6 @@ class TRUONGGIANG_LinkedIn_Share {
 			static fn( $match ) => '\\' . $match[0],
 			(string) $text
 		);
-	}
-
-	/**
-	 * Escapes text for the commentary and shortens it so the escaped result is at most $max characters, ending in an
-	 * ellipsis when it is cut. The cut falls between characters, so an escape is never split.
-	 *
-	 * @param string $text Plain text.
-	 * @param int    $max  Maximum length of the escaped result.
-	 * @return string Escaped text.
-	 */
-	private static function cut_commentary( $text, $max ) {
-		$escaped = self::escape_commentary( $text );
-		if ( mb_strlen( $escaped ) <= $max ) {
-			return $escaped;
-		}
-		if ( $max <= 1 ) {
-			return '';
-		}
-
-		$out = '';
-		$len = 0;
-		foreach ( mb_str_split( $text ) as $char ) {
-			$piece = self::escape_commentary( $char );
-			$size  = mb_strlen( $piece );
-			if ( $len + $size > $max - 1 ) {
-				break;
-			}
-			$out .= $piece;
-			$len += $size;
-		}
-
-		return '' === $out ? '' : rtrim( $out ) . '…';
 	}
 
 	/**
