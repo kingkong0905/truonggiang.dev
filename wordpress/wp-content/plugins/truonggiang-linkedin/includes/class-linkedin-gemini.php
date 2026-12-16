@@ -52,26 +52,30 @@ class TRUONGGIANG_LinkedIn_Gemini {
 	 * The reply is plain text. JSON was tried first, but a JSON string cannot hold the line breaks of a post, so the
 	 * reply often did not parse.
 	 *
-	 * @param string $title   Article title.
-	 * @param string $article Article text as plain text.
+	 * @param string $title    Article title.
+	 * @param string $article  Article text as plain text.
+	 * @param string $template Prompt with {title}, {article} and {max_chars} placeholders. The LinkedIn Share setting.
 	 * @return string|WP_Error Post text, without the title and the link. The share adds those.
 	 */
-	public static function write_post( $title, $article ) {
+	public static function write_post( $title, $article, $template ) {
 		$key = self::api_key();
 		if ( '' === $key ) {
 			return new WP_Error( 'gemini_not_configured', __( 'The Gemini API key is not set. Add it on the Settings > Gemini page or in wp-config.php.', 'truonggiang-linkedin' ) );
 		}
 
-		$prompt = "You write the LinkedIn post that shares a blog article on the author's LinkedIn profile. People read the post on LinkedIn, so it must give the main points of the article on its own.\n\n"
-			. "Rules:\n"
-			. "- Write in the same language as the article.\n"
-			. "- Plain text only: no markdown, no headings, no bold, no links, no hashtags, no emoji.\n"
-			. "- Start with a hook. Then give the key points, or what the reader will learn.\n"
-			. "- Use short paragraphs with a blank line between them. A list item starts with \"- \".\n"
-			. "- Do not repeat the title. Do not write a link; one is added after your text.\n"
-			. '- At most ' . self::POST_CHARS . " characters, spaces included.\n\n"
-			. "Reply with the post text only: no title, no preface, and no quotation marks around it.\n\n"
-			. 'Title: ' . $title . "\n\nArticle:\n" . $article;
+		// The article must reach Gemini, even when the saved prompt has no {article} placeholder.
+		if ( false === strpos( $template, '{article}' ) ) {
+			$template .= "\n\nArticle:\n{article}";
+		}
+		// One pass, so text inside the title or the article is never read as a placeholder.
+		$prompt = strtr(
+			$template,
+			array(
+				'{title}'     => $title,
+				'{article}'   => $article,
+				'{max_chars}' => (string) self::POST_CHARS,
+			)
+		);
 
 		$response = wp_remote_post(
 			self::API . '/models/' . rawurlencode( self::model() ) . ':generateContent',

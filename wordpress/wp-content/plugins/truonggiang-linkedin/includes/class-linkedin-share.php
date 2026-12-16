@@ -198,12 +198,12 @@ class TRUONGGIANG_LinkedIn_Share {
 			self::record( $post, false, $text->get_error_message() );
 			return $text;
 		}
-		$note = '';
+		$note = TRUONGGIANG_Gemini_Settings::is_valid() ? '' : __( 'Posted without a Gemini rewrite, because the Gemini key and model are not both set.', 'truonggiang-linkedin' );
 
 		$content = null;
 		$image   = self::upload_thumbnail( $post, $token, $author );
 		if ( is_wp_error( $image ) ) {
-			$note = self::no_image_note( $image );
+			$note = trim( $note . ' ' . self::no_image_note( $image ) );
 		} elseif ( '' !== $image ) {
 			$content = self::image_content( $image );
 		}
@@ -211,7 +211,7 @@ class TRUONGGIANG_LinkedIn_Share {
 		$urn = TRUONGGIANG_LinkedIn_Api::create_post( $token, $author, $text, $content );
 		if ( is_wp_error( $urn ) && null !== $content && self::is_client_error( $urn ) ) {
 			// LinkedIn refused the post because of its content, so nothing was published. Send the text alone.
-			$note = self::no_image_note( $urn );
+			$note = trim( $note . ' ' . self::no_image_note( $urn ) );
 			$urn  = TRUONGGIANG_LinkedIn_Api::create_post( $token, $author, $text );
 		}
 		if ( is_wp_error( $urn ) ) {
@@ -227,7 +227,7 @@ class TRUONGGIANG_LinkedIn_Share {
 	}
 
 	/**
-	 * The text of the LinkedIn post: the title, the summary Gemini writes from the article, then the link back to the
+	 * The text of the LinkedIn post: the title, the text (Gemini's summary when Gemini is set up, otherwise the post's excerpt), then the link back to the
 	 * post. Gemini keeps its summary short, so nothing is cut here. If the whole post is still over the limit, an error
 	 * is returned and nothing is posted.
 	 *
@@ -235,17 +235,24 @@ class TRUONGGIANG_LinkedIn_Share {
 	 * @return string|WP_Error
 	 */
 	public static function build_text( $post ) {
-		$title   = self::title( $post );
-		$written = TRUONGGIANG_LinkedIn_Gemini::write_post( $title, self::body( $post ) );
-		if ( is_wp_error( $written ) ) {
-			return $written;
+		$title = self::title( $post );
+		if ( TRUONGGIANG_Gemini_Settings::is_valid() ) {
+			$body = TRUONGGIANG_LinkedIn_Gemini::write_post( $title, self::body( $post ), TRUONGGIANG_LinkedIn_Settings::post_prompt() );
+			if ( is_wp_error( $body ) ) {
+				return $body;
+			}
+		} else {
+			// Gemini is not set up (its key or model is missing), so the post's own excerpt is used instead.
+			$body = self::plain_text( (string) $post->post_excerpt );
 		}
 
 		$parts = array();
 		if ( '' !== $title ) {
 			$parts[] = self::escape_commentary( $title );
 		}
-		$parts[] = self::escape_commentary( $written );
+		if ( '' !== $body ) {
+			$parts[] = self::escape_commentary( $body );
+		}
 		$parts[] = self::escape_commentary( self::CTA . get_permalink( $post ) );
 
 		// Counted after escaping, because LinkedIn counts what it receives.
@@ -255,7 +262,7 @@ class TRUONGGIANG_LinkedIn_Share {
 				'too_long',
 				sprintf(
 					/* translators: 1: length of the post, 2: LinkedIn's limit */
-					__( 'Gemini wrote a post of %1$d characters, over the %2$d-character limit, so nothing was posted. Use "Post to LinkedIn" to try again.', 'truonggiang-linkedin' ),
+					__( 'The post is %1$d characters, over the %2$d-character limit, so nothing was posted. Use "Post to LinkedIn" to try again.', 'truonggiang-linkedin' ),
 					mb_strlen( $text ),
 					self::MAX_LENGTH
 				)

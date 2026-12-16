@@ -53,10 +53,51 @@ class TRUONGGIANG_LinkedIn_Settings {
 				'client_id'     => '',
 				'client_secret' => '',
 				'auto_share'    => true,
+				'post_prompt'   => '',
 				'access_token'  => '',
 				'expires_at'    => 0,
 				'person_urn'    => '',
 				'name'          => '',
+			)
+		);
+	}
+
+	/**
+	 * The prompt Gemini follows when it writes the post. The saved prompt, or the default when none is saved.
+	 *
+	 * @return string
+	 */
+	public static function post_prompt() {
+		$prompt = trim( (string) self::settings()['post_prompt'] );
+		return '' !== $prompt ? $prompt : self::default_post_prompt();
+	}
+
+	/**
+	 * The built-in prompt. {title} is replaced by the post title, {article} by the article text and {max_chars} by the
+	 * length limit. The placeholders are filled in when Gemini is called.
+	 *
+	 * @return string
+	 */
+	public static function default_post_prompt() {
+		return implode(
+			"\n",
+			array(
+				'You write the LinkedIn post that shares a blog article on the author\'s LinkedIn profile. People read the post on LinkedIn, so it must give the main points of the article on its own.',
+				'',
+				'Rules:',
+				'- Write in the same language as the article.',
+				'- Plain text only: no markdown, no headings, no bold, no links, no hashtags, no emoji.',
+				'- Start with a hook. Then give the key points, or what the reader will learn.',
+				'- Use short paragraphs with a blank line between them. A list item starts with "- ".',
+				'- Do not repeat the title. Do not write a link; one is added after your text.',
+				'- At most {max_chars} characters, spaces included.',
+				'',
+				'Reply with the post text only: no title, no preface, and no quotation marks around it.',
+				'',
+				'Title: {title}',
+				'',
+				'Article:',
+				'{article}',
 			)
 		);
 	}
@@ -227,6 +268,10 @@ class TRUONGGIANG_LinkedIn_Settings {
 		}
 
 		$settings['auto_share'] = ! empty( $_POST['auto_share'] );
+
+		// The prompt is saved only when it differs from the default, so later changes to the default still apply.
+		$prompt                  = trim( str_replace( "\r\n", "\n", sanitize_textarea_field( wp_unslash( $_POST['post_prompt'] ?? '' ) ) ) );
+		$settings['post_prompt'] = $prompt === self::default_post_prompt() ? '' : $prompt;
 		update_option( self::OPTION, $settings, false );
 
 		self::flash( 'success', __( 'LinkedIn settings saved.', 'truonggiang-linkedin' ) );
@@ -357,6 +402,25 @@ class TRUONGGIANG_LinkedIn_Settings {
 						<td>
 							<label><input type="checkbox" name="auto_share" value="1" <?php checked( (bool) $settings['auto_share'] ); ?>> <?php esc_html_e( 'Share each post when it is first published', 'truonggiang-linkedin' ); ?></label>
 							<p class="description"><?php esc_html_e( 'Posts that were already published are not shared automatically. Use "Share to LinkedIn" in the Posts list for those.', 'truonggiang-linkedin' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="truonggiang_linkedin_post_prompt"><?php esc_html_e( 'Post prompt', 'truonggiang-linkedin' ); ?></label></th>
+						<td>
+							<textarea class="large-text code" rows="16" id="truonggiang_linkedin_post_prompt" name="post_prompt" <?php disabled( ! TRUONGGIANG_Gemini_Settings::is_valid() ); ?>><?php echo esc_textarea( self::post_prompt() ); ?></textarea>
+							<?php if ( TRUONGGIANG_Gemini_Settings::is_valid() ) : ?>
+								<p class="description"><?php esc_html_e( 'The instructions Gemini follows when it writes the LinkedIn post. {title} is replaced by the post title, {article} by the article text and {max_chars} by the length limit. If there is no {article}, the article is added at the end. Clear the box and save to go back to the default.', 'truonggiang-linkedin' ); ?></p>
+							<?php else : ?>
+								<p class="description">
+									<?php
+									printf(
+										/* translators: %s: link to the Gemini settings page */
+										esc_html__( 'The prompt can be edited once Gemini has an API key and a model. Set them on %s.', 'truonggiang-linkedin' ),
+										'<a href="' . esc_url( admin_url( 'options-general.php?page=' . TRUONGGIANG_Gemini_Settings::PAGE ) ) . '">' . esc_html__( 'Settings > Gemini', 'truonggiang-linkedin' ) . '</a>'
+									);
+									?>
+								</p>
+							<?php endif; ?>
 						</td>
 					</tr>
 				</table>
