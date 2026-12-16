@@ -6,8 +6,10 @@
  * is the same approach the R2 uploader uses, and it does not depend on WP-Cron loopback requests. Each post is
  * shared once: the LinkedIn post URN is kept in post meta, so later edits never post again.
  *
- * When the post has a featured image, it is uploaded to LinkedIn and attached as an article card. If the image
- * cannot be used, the post goes out as text only and the reason is kept as a note.
+ * The post goes out as a native LinkedIn post: the title, the article text and a link back to the blog post. When
+ * the post has a featured image, it is uploaded to LinkedIn and attached as a single image. If the image cannot be
+ * used, the post goes out without it and the reason is kept as a note. Text longer than LinkedIn's limit is cut, and
+ * the link points to the rest on the blog.
  *
  * @package truonggiang_linkedin
  */
@@ -30,9 +32,8 @@ class TRUONGGIANG_LinkedIn_Share {
 	/** LinkedIn's commentary limit is 3000 characters. Stay under it. */
 	const MAX_LENGTH = 2900;
 
-	/** Article card limits used here. LinkedIn allows up to 400 characters for the title and 4086 for the description. */
-	const TITLE_LENGTH       = 200;
-	const DESCRIPTION_LENGTH = 256;
+	/** Longest title sent. The title is the first line of the post. */
+	const TITLE_LENGTH = 200;
 
 	/** Formats the Images API accepts. Anything else is converted to JPG first. */
 	const IMAGE_TYPES = array( 'image/jpeg', 'image/png', 'image/gif' );
@@ -44,7 +45,7 @@ class TRUONGGIANG_LinkedIn_Share {
 
 	/**
 	 * Characters LinkedIn reads as markup in the commentary (its "little text" format). Each one, and the backslash
-	 * itself, needs a backslash in front. Titles and excerpts often contain parentheses, underscores or asterisks,
+	 * itself, needs a backslash in front. Titles and article text often contain parentheses, underscores or asterisks,
 	 * and LinkedIn rejects the post when they are not escaped.
 	 */
 	const COMMENTARY_RESERVED = '/[\\\\|{}@\[\]()<>#*_~]/';
@@ -200,7 +201,7 @@ class TRUONGGIANG_LinkedIn_Share {
 		if ( is_wp_error( $image ) ) {
 			$note = self::no_image_note( $image );
 		} elseif ( '' !== $image ) {
-			$content = self::article_content( $post, $image );
+			$content = self::image_content( $image );
 		}
 
 		$urn = TRUONGGIANG_LinkedIn_Api::create_post( $token, $author, $text, $content );
@@ -222,29 +223,29 @@ class TRUONGGIANG_LinkedIn_Share {
 	}
 
 	/**
-	 * The text of the LinkedIn post: title, excerpt, then the link back to the post.
+	 * The text of the LinkedIn post: title, article text, then the link back to the post.
 	 *
 	 * @param WP_Post $post The post.
 	 * @return string
 	 */
 	public static function build_text( $post ) {
-		$title   = self::title( $post );
-		$url     = get_permalink( $post );
-		$excerpt = self::excerpt( $post );
+		$title = self::title( $post );
+		$url   = get_permalink( $post );
+		$body  = self::body( $post );
 
-		// The excerpt gives way first, so the link always fits. The four characters are the two line breaks
-		// between title, excerpt and link. Lengths are counted after escaping, because LinkedIn counts what it receives.
-		$link    = self::escape_commentary( self::CTA . $url );
-		$head    = self::escape_commentary( $title );
-		$room    = self::MAX_LENGTH - mb_strlen( $head ) - mb_strlen( $link ) - 4;
-		$excerpt = self::cut_commentary( $excerpt, $room );
+		// The article text gives way first, so the link always fits. The four characters are the two line breaks
+		// between title, text and link. Lengths are counted after escaping, because LinkedIn counts what it receives.
+		$link = self::escape_commentary( self::CTA . $url );
+		$head = self::escape_commentary( $title );
+		$room = self::MAX_LENGTH - mb_strlen( $head ) - mb_strlen( $link ) - 4;
+		$body = self::cut_commentary( $body, $room );
 
 		$parts = array();
 		if ( '' !== $head ) {
 			$parts[] = $head;
 		}
-		if ( '' !== $excerpt ) {
-			$parts[] = $excerpt;
+		if ( '' !== $body ) {
+			$parts[] = $body;
 		}
 		$parts[] = $link;
 
@@ -533,25 +534,13 @@ class TRUONGGIANG_LinkedIn_Share {
 	}
 
 	/**
-	 * The article card: the post link, title, description and the uploaded image.
+	 * The post's content when it has a featured image: the uploaded image, shown as a single image post.
 	 *
-	 * @param WP_Post $post      The post.
-	 * @param string  $image_urn urn:li:image:{id}.
+	 * @param string $image_urn urn:li:image:{id}.
 	 * @return array
 	 */
-	private static function article_content( $post, $image_urn ) {
-		$article = array(
-			'source'    => get_permalink( $post ),
-			'title'     => self::title( $post ),
-			'thumbnail' => $image_urn,
-		);
-
-		$description = self::cut( self::excerpt( $post ), self::DESCRIPTION_LENGTH );
-		if ( '' !== $description ) {
-			$article['description'] = $description;
-		}
-
-		return array( 'article' => $article );
+	private static function image_content( $image_urn ) {
+		return array( 'media' => array( 'id' => $image_urn ) );
 	}
 
 	/**
@@ -579,25 +568,24 @@ class TRUONGGIANG_LinkedIn_Share {
 		return mb_substr( self::plain_text( $post->post_title ), 0, self::TITLE_LENGTH );
 	}
 
-	private static function excerpt( $post ) {
-		if ( '' !== trim( (string) $post->post_excerpt ) ) {
-			return self::plain_text( $post->post_excerpt );
-		}
-		return wp_trim_words( self::plain_text( strip_shortcodes( $post->post_content ) ), 40, '…' );
-	}
-
 	/**
-	 * Shortens text to at most $max characters, ending in an ellipsis when it is cut.
+	 * The article text as plain text. Paragraphs, headings and list items each end a line, and a blank line separates
+	 * paragraphs and headings. Shortcodes, block comments and other tags are removed, and entities are decoded.
 	 *
-	 * @param string $text Text to shorten.
-	 * @param int    $max  Maximum length in characters.
+	 * @param WP_Post $post The post.
 	 * @return string
 	 */
-	private static function cut( $text, $max ) {
-		if ( mb_strlen( $text ) <= $max ) {
-			return $text;
-		}
-		return $max > 1 ? rtrim( mb_substr( $text, 0, $max - 1 ) ) . '…' : '';
+	private static function body( $post ) {
+		$html = strip_shortcodes( (string) $post->post_content );
+		$html = (string) preg_replace( '#</(p|h[1-6]|blockquote|figcaption|pre|ul|ol)>|<br\s*/?>#i', "\n\n", $html );
+		$html = (string) preg_replace( '#</li>#i', "\n", $html );
+
+		$text = html_entity_decode( wp_strip_all_tags( $html ), ENT_QUOTES, 'UTF-8' );
+		$text = (string) preg_replace( '/[^\S\n]+/', ' ', $text );
+		$text = (string) preg_replace( '/ ?\n ?/', "\n", $text );
+		$text = (string) preg_replace( '/\n{3,}/', "\n\n", $text );
+
+		return trim( $text );
 	}
 
 	/**

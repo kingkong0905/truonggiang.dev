@@ -316,7 +316,7 @@ class TRUONGGIANG_LinkedIn_Settings {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'LinkedIn Share', 'truonggiang-linkedin' ); ?></h1>
-			<p><?php esc_html_e( 'When a blog post is published, it is shared to your LinkedIn profile with a link back to the post.', 'truonggiang-linkedin' ); ?></p>
+			<p><?php esc_html_e( 'When a blog post is published, it is posted to your LinkedIn profile with its text, its featured image when it has one, and a link back to the post.', 'truonggiang-linkedin' ); ?></p>
 
 			<h2><?php esc_html_e( 'Setup', 'truonggiang-linkedin' ); ?></h2>
 			<ol>
