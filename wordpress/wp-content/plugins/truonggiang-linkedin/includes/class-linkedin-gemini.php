@@ -49,6 +49,9 @@ class TRUONGGIANG_LinkedIn_Gemini {
 	/**
 	 * Asks Gemini for the post text: a summary of the article that gives its key points, in the article's language.
 	 *
+	 * The reply is plain text. JSON was tried first, but a JSON string cannot hold the line breaks of a post, so the
+	 * reply often did not parse.
+	 *
 	 * @param string $title   Article title.
 	 * @param string $article Article text as plain text.
 	 * @return string|WP_Error Post text, without the title and the link. The share adds those.
@@ -67,8 +70,7 @@ class TRUONGGIANG_LinkedIn_Gemini {
 			. "- Use short paragraphs with a blank line between them. A list item starts with \"- \".\n"
 			. "- Do not repeat the title. Do not write a link; one is added after your text.\n"
 			. '- At most ' . self::POST_CHARS . " characters, spaces included.\n\n"
-			. "Reply with JSON only, with one key:\n"
-			. "- text: the post text.\n\n"
+			. "Reply with the post text only: no title, no preface, and no quotation marks around it.\n\n"
 			. 'Title: ' . $title . "\n\nArticle:\n" . $article;
 
 		$response = wp_remote_post(
@@ -85,8 +87,7 @@ class TRUONGGIANG_LinkedIn_Gemini {
 							array( 'parts' => array( array( 'text' => $prompt ) ) ),
 						),
 						'generationConfig' => array(
-							'responseMimeType' => 'application/json',
-							'temperature'      => 0.5,
+							'temperature' => 0.5,
 						),
 					)
 				),
@@ -113,65 +114,45 @@ class TRUONGGIANG_LinkedIn_Gemini {
 	}
 
 	/**
-	 * The post text in Gemini's reply. The reply should be JSON with a text key. Plain text, JSON with another key name
-	 * and a list of paragraphs are also accepted. When there is no text, the error says why: the block or finish reason
-	 * from Google, and the start of the reply.
+	 * The post text in Gemini's reply. The reply should be plain text. Two other shapes are handled: a code fence around
+	 * the text, and a JSON object with a text key, where the value is read straight from the reply. Any other JSON is
+	 * an error, so raw JSON is never posted to LinkedIn.
 	 *
 	 * @param array $body Decoded generateContent response.
 	 * @return string|WP_Error
 	 */
 	private static function post_text( array $body ) {
 		$raw = trim( self::reply_text( $body ) );
-		// A model can wrap JSON in a code fence even when JSON is requested.
-		$raw = trim( (string) preg_replace( '/^```(?:json)?\s*|\s*```$/i', '', $raw ) );
+		$raw = trim( (string) preg_replace( '/^```[a-z]*\s*|\s*```$/i', '', $raw ) );
 
-		$decoded = json_decode( $raw, true );
-		if ( is_array( $decoded ) ) {
-			$text = self::text_in( $decoded );
-		} elseif ( is_string( $decoded ) ) {
-			$text = trim( $decoded );
-		} elseif ( '' !== $raw && ! in_array( $raw[0], array( '{', '[' ), true ) ) {
-			$text = $raw;
-		} else {
-			$text = '';
+		if ( 1 === preg_match( '/^\{\s*"text"\s*:\s*"(.*)"\s*,?\s*\}$/s', $raw, $match ) ) {
+			$raw = trim( strtr( $match[1], array( '\\\\' => '\\', '\\"' => '"', '\\n' => "\n", '\\t' => "\t" ) ) );
 		}
 
-		if ( '' === $text ) {
-			return new WP_Error( 'gemini_empty', self::empty_message( $body, $raw ) );
+		if ( '' === $raw ) {
+			return new WP_Error( 'gemini_empty', self::empty_message( $body ) );
 		}
-		return $text;
+		if ( in_array( $raw[0], array( '{', '[' ), true ) ) {
+			return new WP_Error(
+				'gemini_format',
+				sprintf(
+					/* translators: %s: start of Gemini's reply */
+					__( 'Gemini did not send plain text. The reply began: "%s"', 'truonggiang-linkedin' ),
+					mb_substr( (string) preg_replace( '/\s+/', ' ', $raw ), 0, 120 )
+				)
+			);
+		}
+
+		return $raw;
 	}
 
 	/**
-	 * The text in a decoded JSON reply: the text key, a list of paragraphs under it, or else the first string value.
+	 * The error when Gemini wrote no text, with Google's block or finish reason when it gave one.
 	 *
-	 * @param array $decoded Decoded JSON reply.
-	 * @return string Empty when the reply holds no text.
-	 */
-	private static function text_in( array $decoded ) {
-		$value = $decoded['text'] ?? null;
-		if ( is_array( $value ) ) {
-			$value = implode( "\n\n", array_filter( array_map( 'trim', array_filter( $value, 'is_string' ) ) ) );
-		}
-		if ( is_string( $value ) && '' !== trim( $value ) ) {
-			return trim( $value );
-		}
-		foreach ( $decoded as $item ) {
-			if ( is_string( $item ) && '' !== trim( $item ) ) {
-				return trim( $item );
-			}
-		}
-		return '';
-	}
-
-	/**
-	 * The error when Gemini wrote no text: Google's block or finish reason, and the start of the reply.
-	 *
-	 * @param array  $body Decoded generateContent response.
-	 * @param string $raw  The reply text, trimmed.
+	 * @param array $body Decoded generateContent response.
 	 * @return string
 	 */
-	private static function empty_message( array $body, $raw ) {
+	private static function empty_message( array $body ) {
 		$block  = (string) ( $body['promptFeedback']['blockReason'] ?? '' );
 		$finish = (string) ( $body['candidates'][0]['finishReason'] ?? '' );
 		if ( '' !== $block ) {
@@ -180,19 +161,12 @@ class TRUONGGIANG_LinkedIn_Gemini {
 		} elseif ( '' !== $finish ) {
 			/* translators: %s: Google's finish reason */
 			$reason = sprintf( __( 'finish reason %s', 'truonggiang-linkedin' ), $finish );
-		} elseif ( '' !== $raw ) {
-			$reason = __( 'the reply had no usable text', 'truonggiang-linkedin' );
 		} else {
 			$reason = __( 'the reply was empty', 'truonggiang-linkedin' );
 		}
 
 		/* translators: %s: reason Gemini wrote no text */
-		$message = sprintf( __( 'Gemini did not write any post text (%s).', 'truonggiang-linkedin' ), $reason );
-		if ( '' !== $raw ) {
-			/* translators: %s: start of Gemini's reply */
-			$message .= ' ' . sprintf( __( 'The reply began: "%s"', 'truonggiang-linkedin' ), mb_substr( (string) preg_replace( '/\s+/', ' ', $raw ), 0, 120 ) );
-		}
-		return $message;
+		return sprintf( __( 'Gemini did not write any post text (%s).', 'truonggiang-linkedin' ), $reason );
 	}
 
 	/**
