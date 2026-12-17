@@ -415,7 +415,7 @@ class TRUONGGIANG_LinkedIn_Settings {
 									<?php
 									printf(
 										/* translators: %s: link to the Gemini settings page */
-										esc_html__( 'The prompt can be edited once Gemini has an API key and a model. Set them on %s.', 'truonggiang-linkedin' ),
+										esc_html__( 'The prompt can be edited once Gemini has an API key. Set it on %s.', 'truonggiang-linkedin' ),
 										'<a href="' . esc_url( admin_url( 'options-general.php?page=' . TRUONGGIANG_Gemini_Settings::PAGE ) ) . '">' . esc_html__( 'Settings > Gemini', 'truonggiang-linkedin' ) . '</a>'
 									);
 									?>

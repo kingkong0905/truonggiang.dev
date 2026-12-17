@@ -198,7 +198,7 @@ class TRUONGGIANG_LinkedIn_Share {
 			self::record( $post, false, $text->get_error_message() );
 			return $text;
 		}
-		$note = TRUONGGIANG_Gemini_Settings::is_valid() ? '' : __( 'Posted without a Gemini rewrite, because the Gemini key and model are not both set.', 'truonggiang-linkedin' );
+		$note = TRUONGGIANG_Gemini_Settings::is_valid() ? '' : __( 'Posted without a Gemini rewrite, because the Gemini API key is not set.', 'truonggiang-linkedin' );
 
 		$content = null;
 		$image   = self::upload_thumbnail( $post, $token, $author );
@@ -242,7 +242,7 @@ class TRUONGGIANG_LinkedIn_Share {
 				return $body;
 			}
 		} else {
-			// Gemini is not set up (its key or model is missing), so the post's own excerpt is used instead.
+			// Gemini is not set up (its API key is missing), so the post's own excerpt is used instead.
 			$body = self::plain_text( (string) $post->post_excerpt );
 		}
 

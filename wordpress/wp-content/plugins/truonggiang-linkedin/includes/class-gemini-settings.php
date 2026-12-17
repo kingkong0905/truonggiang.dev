@@ -54,18 +54,18 @@ class TRUONGGIANG_Gemini_Settings {
 		return defined( 'TRUONGGIANG_GEMINI_API_KEY' ) && '' !== (string) TRUONGGIANG_GEMINI_API_KEY;
 	}
 
-	public static function is_valid() {
-		$settings = self::settings();
-		$key      = self::key_in_config() ? (string) TRUONGGIANG_GEMINI_API_KEY : (string) $settings['api_key'];
-		return '' !== trim( $key ) && '' !== trim( (string) $settings['model'] );
-	}
-
 	/**
-	 * True when Gemini has an API key (in wp-config.php or saved here) and a saved model. The LinkedIn prompt can be
-	 * edited only then.
+	 * True when Gemini has an API key, in wp-config.php or saved here. A blank model is fine: the default model is used
+	 * (TRUONGGIANG_LinkedIn_Gemini::model()), so the key alone is enough for Gemini to write the post.
 	 *
 	 * @return bool
 	 */
+	public static function is_valid() {
+		$settings = self::settings();
+		$key      = self::key_in_config() ? (string) TRUONGGIANG_GEMINI_API_KEY : (string) $settings['api_key'];
+		return '' !== trim( $key );
+	}
+
 	public static function handle_save() {
 		check_admin_referer( 'truonggiang_gemini_save' );
 		if ( ! current_user_can( 'manage_options' ) ) {
