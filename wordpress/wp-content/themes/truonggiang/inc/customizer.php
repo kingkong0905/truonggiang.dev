@@ -23,6 +23,7 @@ function truonggiang_defaults() {
 		'github'     => 'https://github.com/your-username',
 		'tiktok'     => 'https://www.tiktok.com/@code.cua.giang',
 		'youtube'    => 'https://www.youtube.com/@gianglamdev',
+		'facebook'   => 'https://www.facebook.com/truonggiang.dev/',
 	);
 }
 
@@ -87,6 +88,7 @@ function truonggiang_contact_channels() {
 	$github   = get_theme_mod( 'truonggiang_github', $defaults['github'] );
 	$tiktok   = get_theme_mod( 'truonggiang_tiktok', $defaults['tiktok'] );
 	$youtube  = get_theme_mod( 'truonggiang_youtube', $defaults['youtube'] );
+	$facebook = get_theme_mod( 'truonggiang_facebook', $defaults['facebook'] );
 	$channels = array();
 
 	if ( $email ) {
@@ -127,6 +129,14 @@ function truonggiang_contact_channels() {
 			'label' => 'YouTube',
 			'value' => truonggiang_display_url( $youtube ),
 			'href'  => $youtube,
+		);
+	}
+	if ( $facebook ) {
+		$channels[] = array(
+			'key'   => 'facebook',
+			'label' => 'Facebook',
+			'value' => truonggiang_display_url( $facebook ),
+			'href'  => $facebook,
 		);
 	}
 
@@ -306,6 +316,22 @@ function truonggiang_customize_register( $wp_customize ) {
 		array(
 			'section' => 'truonggiang_profile',
 			'label'   => __( 'YouTube URL', 'truonggiang' ),
+			'type'    => 'url',
+		)
+	);
+
+	$wp_customize->add_setting(
+		'truonggiang_facebook',
+		array(
+			'default'           => $defaults['facebook'],
+			'sanitize_callback' => 'esc_url_raw',
+		)
+	);
+	$wp_customize->add_control(
+		'truonggiang_facebook',
+		array(
+			'section' => 'truonggiang_profile',
+			'label'   => __( 'Facebook page URL', 'truonggiang' ),
 			'type'    => 'url',
 		)
 	);
