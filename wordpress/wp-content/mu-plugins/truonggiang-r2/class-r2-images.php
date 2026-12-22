@@ -156,8 +156,16 @@ class TRUONGGIANG_R2 {
 		$base    = self::file_base( (int) $attachment_id );
 
 		// Every object name is worked out and every file checked before anything is sent, so a missing file writes nothing.
+		// Files already on R2 from an earlier pass are kept as they are. WordPress saves the metadata after each size it
+		// makes, so without this every pass would send every file again.
+		$existing = get_post_meta( $attachment_id, self::FILES_META, true );
+		$existing = is_array( $existing ) ? $existing : array();
+
 		$plan = array();
 		foreach ( $files as $relative ) {
+			if ( isset( $existing[ $relative ] ) ) {
+				continue;
+			}
 			$path = $basedir . '/' . $relative;
 			if ( ! is_readable( $path ) ) {
 				/* translators: %s: file name inside the uploads folder */
@@ -185,7 +193,7 @@ class TRUONGGIANG_R2 {
 		$known = array_values( array_unique( array_merge( self::r2_keys_of( $attachment_id ), array_column( $plan, 'target' ) ) ) );
 		update_post_meta( $attachment_id, self::PENDING_META, $known );
 
-		$mapping = array();
+		$mapping = array_intersect_key( $existing, array_flip( $files ) );
 		foreach ( $plan as $relative => $file ) {
 			$contents = file_get_contents( $file['path'] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local media file.
 			if ( false === $contents ) {
@@ -898,7 +906,16 @@ class TRUONGGIANG_R2 {
 			if ( is_array( $mapping ) && isset( $mapping[ $relative ] ) ) {
 				return $public . $mapping[ $relative ];
 			}
-			// The R2 object already has this name, or the file is not in R2. Leave the URL as it is.
+			if ( is_array( $mapping ) && in_array( $relative, $mapping, true ) ) {
+				// Already the name of the R2 object.
+				return $url;
+			}
+			if ( is_array( $mapping ) ) {
+				// A size that was never uploaded: WordPress put its local name on the R2 address. Serve this site's copy.
+				$upload = wp_upload_dir();
+				return untrailingslashit( $upload['baseurl'] ) . '/' . $relative;
+			}
+			// Uploaded before the names changed: the object has the local name.
 			return $url;
 		}
 
