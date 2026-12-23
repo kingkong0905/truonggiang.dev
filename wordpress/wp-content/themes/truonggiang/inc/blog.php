@@ -260,3 +260,92 @@ function truonggiang_choose_new_content_type() {
 	exit;
 }
 add_action( 'load-post-new.php', 'truonggiang_choose_new_content_type' );
+
+/**
+ * REST API: POST /wp/v2/posts takes an optional "type": "post" (the default) or "blog". With "blog", the new item is a
+ * blog entry. Only new items take a type: an update keeps the type it has. Any other value gets a 400 error.
+ *
+ * The posts controller sets the type again after this filter runs, so the choice is kept on the prepared post and
+ * applied by truonggiang_rest_blog_insert_type() when the row is written.
+ *
+ * @param stdClass        $prepared_post Post prepared from the request.
+ * @param WP_REST_Request $request       The request.
+ * @return stdClass|WP_Error
+ */
+function truonggiang_rest_post_type_param( $prepared_post, $request ) {
+	if ( ! empty( $prepared_post->ID ) ) {
+		return $prepared_post;
+	}
+
+	// Not sent, or empty: a Post, as the posts endpoint has always made. Only "blog" changes the type.
+	$type = $request->get_param( 'type' );
+	if ( null === $type || '' === $type ) {
+		$type = 'post';
+	}
+
+	if ( ! is_string( $type ) || ! in_array( $type, array( 'post', 'blog' ), true ) ) {
+		return new WP_Error(
+			'rest_invalid_param',
+			__( 'Type must be "post" or "blog".', 'truonggiang' ),
+			array(
+				'status' => 400,
+				'params' => array(
+					'type' => __( 'Use "post" or "blog".', 'truonggiang' ),
+				),
+			)
+		);
+	}
+
+	if ( 'blog' === $type ) {
+		$prepared_post->truonggiang_post_type = 'blog';
+	}
+
+	return $prepared_post;
+}
+add_filter( 'rest_pre_insert_post', 'truonggiang_rest_post_type_param', 10, 2 );
+
+/**
+ * Write a new REST post as a blog entry when the request asked for one. Its slug is checked again among blog entries,
+ * because the slug was made unique among Posts, and blog entries have their own URLs (/blog/<slug>/).
+ *
+ * @param array $data    Row about to be written, after sanitizing.
+ * @param array $postarr The post as passed to wp_insert_post().
+ * @return array
+ */
+function truonggiang_rest_blog_insert_type( $data, $postarr ) {
+	if ( empty( $postarr['truonggiang_post_type'] ) || 'blog' !== $postarr['truonggiang_post_type'] || ! empty( $postarr['ID'] ) ) {
+		return $data;
+	}
+
+	$data['post_type'] = 'blog';
+	if ( '' !== $data['post_name'] ) {
+		$data['post_name'] = wp_unique_post_slug( $data['post_name'], 0, $data['post_status'], 'blog', $data['post_parent'] );
+	}
+
+	return $data;
+}
+add_filter( 'wp_insert_post_data', 'truonggiang_rest_blog_insert_type', 10, 2 );
+
+/**
+ * REST responses for blog entries point at /wp/v2/blog, the endpoint that reads them. The posts endpoint answers 404
+ * for a blog entry, so the links it gives would not work.
+ *
+ * @param WP_REST_Response $response Response for the post.
+ * @param WP_Post          $post     The post.
+ * @return WP_REST_Response
+ */
+function truonggiang_rest_blog_links( $response, $post ) {
+	if ( 'blog' !== $post->post_type ) {
+		return $response;
+	}
+
+	$response->remove_link( 'self' );
+	$response->remove_link( 'collection' );
+	$response->remove_link( 'about' );
+	$response->add_link( 'self', rest_url( 'wp/v2/blog/' . (int) $post->ID ) );
+	$response->add_link( 'collection', rest_url( 'wp/v2/blog' ) );
+	$response->add_link( 'about', rest_url( 'wp/v2/types/blog' ) );
+
+	return $response;
+}
+add_filter( 'rest_prepare_post', 'truonggiang_rest_blog_links', 10, 2 );
