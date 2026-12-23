@@ -11,8 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Register the blog post type. It takes the categories and tags of Posts. It has no archive of its own: the Blog page
- * lists it with the Posts (see truonggiang_blog_in_lists()).
+ * Register the blog post type. It takes the categories and tags of Posts. Its archive is /blog/, which lists only blog
+ * entries. The Posts page lists only posts.
  */
 function truonggiang_register_blog_post_type() {
 	register_post_type(
@@ -28,7 +28,7 @@ function truonggiang_register_blog_post_type() {
 				'search_items'  => __( 'Search blog entries', 'truonggiang' ),
 			),
 			'public'        => true,
-			'has_archive'   => false,
+			'has_archive'   => 'blog',
 			'rewrite'       => array(
 				'slug'       => 'blog',
 				'with_front' => false,
@@ -50,12 +50,12 @@ add_action( 'init', 'truonggiang_register_blog_post_type' );
  * when the rules change.
  */
 function truonggiang_flush_blog_rewrites() {
-	if ( '1' === get_option( 'truonggiang_blog_rewrites' ) ) {
+	if ( '2' === get_option( 'truonggiang_blog_rewrites' ) ) {
 		return;
 	}
 
 	flush_rewrite_rules( false );
-	update_option( 'truonggiang_blog_rewrites', '1', false );
+	update_option( 'truonggiang_blog_rewrites', '2', false );
 }
 add_action( 'init', 'truonggiang_flush_blog_rewrites', 20 );
 
@@ -191,21 +191,6 @@ function truonggiang_blog_video_html( $post_id ) {
 	return truonggiang_blog_video_embed( (string) get_post_meta( $post_id, 'blog_video_url', true ) );
 }
 
-/**
- * The Blog page, search and the category and tag archives list Posts and blog entries together, newest first.
- *
- * @param WP_Query $query Query being built.
- */
-function truonggiang_blog_in_lists( $query ) {
-	if ( is_admin() || ! $query->is_main_query() ) {
-		return;
-	}
-
-	if ( $query->is_home() || $query->is_search() || $query->is_category() || $query->is_tag() ) {
-		$query->set( 'post_type', array( 'post', 'blog' ) );
-	}
-}
-add_action( 'pre_get_posts', 'truonggiang_blog_in_lists' );
 
 /**
  * Posts > Add new asks what to write: a Post or a Blog entry. Blog > Add new goes straight to a blog entry, because it

@@ -181,11 +181,21 @@ function truonggiang_contact_url() {
 }
 
 /**
- * URL of the blog: the page set as "Posts page" under Settings > Reading, or the home page if none is set.
+ * URL of the Blog: the archive of blog entries at /blog/, or the home page while that archive does not exist.
  *
  * @return string
  */
 function truonggiang_blog_url() {
+	$url = get_post_type_archive_link( 'blog' );
+	return $url ? $url : home_url( '/' );
+}
+
+/**
+ * URL of the Posts page: the page set as "Posts page" under Settings > Reading, or the home page if none is set.
+ *
+ * @return string
+ */
+function truonggiang_posts_url() {
 	$page_id = (int) get_option( 'page_for_posts' );
 	return $page_id ? get_permalink( $page_id ) : home_url( '/' );
 }

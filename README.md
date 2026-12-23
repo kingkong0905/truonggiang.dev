@@ -37,15 +37,16 @@ DB_PASSWORD=wordpress DB_ROOT_PASSWORD=root WP_IMAGE_TAG=local WP_HTTP_PORT=8080
 Open http://localhost:8080 and finish the WordPress install. Then:
 
 1. Activate the **Truonggiang** theme under **Appearance > Themes**.
-2. Create three pages: **Home**, **Blog** and **Contact**. On **Contact**, choose the **Contact** template under
+2. Create three pages: **Home**, **Posts** and **Contact**. On **Contact**, choose the **Contact** template under
    Page Attributes.
-3. Under **Settings > Reading**, set the homepage to **A static page: Home** and the posts page to **Blog**.
-4. Under **Appearance > Menus**, add Projects (`/projects/`), Blog and Contact to the Primary menu.
+3. Under **Settings > Reading**, set the homepage to **A static page: Home** and the posts page to **Posts**.
+4. Under **Appearance > Menus**, add Projects (`/projects/`), Blog (a custom link to `/blog/`) and Contact to the
+   Primary menu.
 5. Under **Appearance > Customize**, fill in **Profile and contact** (skills, email, LinkedIn, GitHub, TikTok,
    YouTube, Facebook). Projects are added under **Projects** in the admin; work history under **Experience**. The
    Customize experience field is only a fallback until a role is added.
    Under **Posts > Add new** you choose **Post** or **Blog entry**. A blog entry is written the same way, and can
-   also carry one YouTube or TikTok link, shown above its text. Blog entries are listed under **Blog**, with the posts.
+   also carry one YouTube or TikTok link, shown above its text. Blog entries are listed at `/blog/`, and posts on the Posts page.
    They are not shared to LinkedIn.
 6. Save **Settings > Permalinks**.
 

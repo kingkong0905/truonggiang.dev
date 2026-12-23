@@ -53,7 +53,7 @@ function truonggiang_fallback_menu() {
 		array(
 			'label'   => __( 'Blog', 'truonggiang' ),
 			'url'     => truonggiang_blog_url(),
-			'current' => is_home() || is_singular( array( 'post', 'blog' ) ),
+			'current' => is_post_type_archive( 'blog' ) || is_singular( 'blog' ),
 		),
 		array(
 			'label'   => __( 'Contact', 'truonggiang' ),

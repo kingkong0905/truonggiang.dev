@@ -1,6 +1,7 @@
 <?php
 /**
- * A list of posts and blog entries. Used by the blog page, the fallback template and archives.
+ * A list of entries: posts on the Posts page, blog entries on the Blog archive. Used by those pages, the fallback template
+ * and archives.
  *
  * @package truonggiang
  */
