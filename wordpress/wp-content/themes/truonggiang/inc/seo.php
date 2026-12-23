@@ -71,15 +71,15 @@ function truonggiang_seo_person_data( $data ) {
 add_filter( 'wpseo_schema_person_data', 'truonggiang_seo_person_data' );
 
 /**
- * Blog posts use BlogPosting, which is more specific than Yoast's generic Article. The other fields stay as Yoast
- * writes them (author, datePublished, dateModified).
+ * Blog posts and blog entries use BlogPosting, which is more specific than Yoast's generic Article. The other fields stay
+ * as Yoast writes them (author, datePublished, dateModified).
  *
  * @param string|string[] $type      Schema type from Yoast.
  * @param object          $indexable Yoast indexable for the content being shown.
  * @return string|string[]
  */
 function truonggiang_seo_article_type( $type, $indexable ) {
-	if ( ! is_object( $indexable ) || 'post' !== $indexable->object_sub_type ) {
+	if ( ! is_object( $indexable ) || ! in_array( $indexable->object_sub_type, array( 'post', 'blog' ), true ) ) {
 		return $type;
 	}
 

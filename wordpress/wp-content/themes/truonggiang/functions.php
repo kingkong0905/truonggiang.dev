@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once get_template_directory() . '/inc/svg.php';
 require_once get_template_directory() . '/inc/customizer.php';
 require_once get_template_directory() . '/inc/post-types.php';
+require_once get_template_directory() . '/inc/blog.php';
 require_once get_template_directory() . '/inc/experience.php';
 require_once get_template_directory() . '/inc/analytics.php';
 require_once get_template_directory() . '/inc/seo.php';
@@ -52,7 +53,7 @@ function truonggiang_fallback_menu() {
 		array(
 			'label'   => __( 'Blog', 'truonggiang' ),
 			'url'     => truonggiang_blog_url(),
-			'current' => is_home() || is_singular( 'post' ),
+			'current' => is_home() || is_singular( array( 'post', 'blog' ) ),
 		),
 		array(
 			'label'   => __( 'Contact', 'truonggiang' ),

@@ -871,6 +871,32 @@ button {
 	margin-top: 1rem;
 }
 
+/* A blog entry's video sits above its text, at the width of the article. TikTok videos are portrait, so their frame
+   is 9:16 and narrower. */
+.article__video {
+	position: relative;
+	margin-top: 2rem;
+	aspect-ratio: 16 / 9;
+	overflow: hidden;
+	border-radius: var(--radius);
+	background: #000;
+}
+
+.article__video iframe {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	border: 0;
+}
+
+.article__video--tiktok {
+	aspect-ratio: 9 / 16;
+	max-width: 325px;
+	margin-left: auto;
+	margin-right: auto;
+}
+
 .load-more {
 	display: flex;
 	justify-content: center;

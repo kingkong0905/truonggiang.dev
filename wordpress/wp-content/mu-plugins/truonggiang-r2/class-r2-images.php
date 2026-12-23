@@ -38,7 +38,7 @@ class TRUONGGIANG_R2 {
 	/**
 	 * The post types whose featured photo goes to R2.
 	 */
-	const POST_TYPES = array( 'project', 'post' );
+	const POST_TYPES = array( 'project', 'post', 'blog' );
 
 	/**
 	 * Hooks that serve the R2 URL when R2 is enabled, and the background resync.

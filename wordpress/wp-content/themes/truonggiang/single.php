@@ -19,6 +19,9 @@ while ( have_posts() ) :
 		</p>
 		<h1 class="article__title"><?php the_title(); ?></h1>
 
+		<?php /* Empty unless the entry is a Blog entry with a YouTube or TikTok link. */ ?>
+		<?php echo truonggiang_blog_video_html( get_the_ID() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The markup is escaped in truonggiang_blog_video_embed(). ?>
+
 		<?php if ( has_post_thumbnail() ) : ?>
 			<div class="article__image"><?php the_post_thumbnail( 'large' ); ?></div>
 		<?php endif; ?>
